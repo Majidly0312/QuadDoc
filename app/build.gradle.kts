@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.quaddoc.qxdvmp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 2
+    versionName = (project.findProperty("versionName") as String?) ?: "0.2.0-beta.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

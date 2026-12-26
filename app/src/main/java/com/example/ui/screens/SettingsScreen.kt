@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.local.AppThemeMode
 import com.example.data.local.UserPrefsState
 import com.example.ui.theme.GoldAccent
@@ -299,7 +300,26 @@ fun SettingsScreen(
         // About / Architecture Note
         item {
             SettingsSectionCard(title = "QuadDoc haqqında", icon = Icons.Outlined.Info) {
-                Text(text = "Versiya 2.0 • Tam funksional yüngül ofis", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Versiya ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Surface(
+                        color = GoldAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(
+                            text = "BETA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldAccent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "29 Azərbaycan rəsmi blankı, PDF birləşdirmə/ayırma, şəkil skaneri, barmaqla imza və möhür, pulsuz su nişanı dizayneri, AES-256 parol qoruması, DOCX undo/redo və şrift üslubları, XLSX qrafik və 10 formula, PPTX slayd sxemləri və Zibil qutusu — hamısı yüngül oflayn arxitekturada.",
