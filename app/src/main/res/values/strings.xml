@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">QuadDoc</string>
+    <string name="app_subtitle">DOCX, XLSX, PPTX, PDF Editor</string>
+    <string name="nav_home">Ana səhifə</string>
+    <string name="nav_templates">Şablonlar</string>
+    <string name="nav_files">Fayllar</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="search_hint">Sənəd və ya şablon axtar…</string>
+    <string name="skip_ad">Keç</string>
+    <string name="ad_open_label">Reklam sahəsi • AdMob App Open</string>
+    <string name="ad_banner_label">Reklam • AdMob Banner</string>
+    <string name="pro_badge">PRO</string>
+    <string name="open_from_device">Cihazdan aç</string>
+    <string name="recent_documents">Son açılanlar</string>
+    <string name="quick_create">Sürətli yarat</string>
+    <string name="saved_success">Yadda saxlanıldı</string>
+    <string name="pdf_exported">PDF hazırlandı</string>
+    <string name="local_privacy_note">Login yoxdur — bütün fayllarınız yalnız cihazınızda saxlanılır.</string>
+</resources>
