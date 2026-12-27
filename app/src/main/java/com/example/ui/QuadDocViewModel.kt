@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.docengine.DocParagraph
 import com.example.core.docengine.DocxContent
+import com.example.core.docengine.PdfTextEdit
 import com.example.core.docengine.PptxContent
 import com.example.core.docengine.ScanFilter
 import com.example.core.docengine.SpreadsheetData
@@ -23,6 +24,8 @@ import com.example.data.local.SortOption
 import com.example.data.local.UserPrefsState
 import com.example.data.repository.DocumentRepository
 import com.example.data.templates.DocTemplate
+import com.example.ui.screens.PremiumFeature
+import com.example.ui.screens.RewardedUnlockTracker
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,6 +76,7 @@ data class HomeUiState(
     val showProSheet: Boolean = false,
     val showWatermarkSheet: Boolean = false,
     val unlockTargetDoc: DocumentEntity? = null,
+    val pendingRewardedFeature: PremiumFeature? = null,
     val isBusy: Boolean = false,
 )
 
@@ -80,6 +84,8 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     private val prefsStore = AppPreferences(application)
     private val db = QuadDocDatabase.getInstance(application)
     val repository = DocumentRepository(application, db.documentDao(), prefsStore)
+    private val rewardedTracker = RewardedUnlockTracker()
+    private var pendingRewardedCallback: (() -> Unit)? = null
 
     private val initialPrefs = prefsStore.load()
 
@@ -183,6 +189,34 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     fun setShowProSheet(show: Boolean) = _uiState.update { it.copy(showProSheet = show) }
     fun setShowWatermarkSheet(show: Boolean) = _uiState.update { it.copy(showWatermarkSheet = show) }
     fun dismissUnlockDialog() = _uiState.update { it.copy(unlockTargetDoc = null) }
+
+    fun requestPremiumAction(feature: PremiumFeature, action: () -> Unit) {
+        val isPro = _uiState.value.prefs.isProPreview
+        if (rewardedTracker.consumeIfNeeded(feature, isPro)) {
+            action()
+        } else {
+            pendingRewardedCallback = action
+            _uiState.update { it.copy(pendingRewardedFeature = feature) }
+        }
+    }
+
+    fun grantRewardedUnlockAndProceed() {
+        val feature = _uiState.value.pendingRewardedFeature
+        val callback = pendingRewardedCallback
+        pendingRewardedCallback = null
+        _uiState.update { it.copy(pendingRewardedFeature = null) }
+        if (feature != null) {
+            rewardedTracker.grantOneUse(feature)
+            rewardedTracker.consumeIfNeeded(feature, _uiState.value.prefs.isProPreview)
+            notify("${feature.titleAz} bu əməliyyat üçün açıldı")
+            callback?.invoke()
+        }
+    }
+
+    fun dismissRewardedDialog() {
+        pendingRewardedCallback = null
+        _uiState.update { it.copy(pendingRewardedFeature = null) }
+    }
 
     fun setThemeMode(mode: AppThemeMode) {
         prefsStore.setThemeMode(mode)
@@ -547,6 +581,59 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
                 } else notify("Su nişanı tətbiq olunmadı")
             } catch (_: Throwable) {
                 notify("Su nişanı zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun applyPdfTextEdits(doc: DocumentEntity, effectiveFile: File, edits: List<PdfTextEdit>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val result = repository.applyPdfTextEdits(doc, effectiveFile, edits)
+                if (result != null) {
+                    notify("PDF mətni yadda saxlanıldı (${edits.size} dəyişiklik)")
+                    openDocument(result)
+                } else {
+                    notify("PDF mətnini saxlamaq alınmadı")
+                }
+            } catch (_: Throwable) {
+                notify("PDF redaktəsi zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun rotatePdfPage(doc: DocumentEntity, effectiveFile: File, pageIndex: Int, deltaDegrees: Int) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val result = repository.rotatePdfPage(doc, effectiveFile, pageIndex, deltaDegrees)
+                if (result != null) {
+                    notify("Səhifə çevrildi")
+                    openDocument(result)
+                } else notify("Səhifəni çevirmək alınmadı")
+            } catch (_: Throwable) {
+                notify("Səhifə çevrilərkən xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun deletePdfPage(doc: DocumentEntity, effectiveFile: File, pageIndex: Int) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val result = repository.deletePdfPage(doc, effectiveFile, pageIndex)
+                if (result != null) {
+                    notify("Səhifə silindi")
+                    openDocument(result)
+                } else notify("Sonuncu səhifə silinə bilməz")
+            } catch (_: Throwable) {
+                notify("Səhifə silinərkən xəta baş verdi")
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
             }

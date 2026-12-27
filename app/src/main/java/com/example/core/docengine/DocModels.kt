@@ -1,9 +1,61 @@
 package com.example.core.docengine
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 
 enum class ParagraphAlignment { LEFT, CENTER, RIGHT, JUSTIFY }
+
+enum class PageSizePreset(val labelAz: String, val widthPt: Int, val heightPt: Int, val maxWeightLines: Int) {
+    A4("A4 (210×297 mm)", 595, 842, 34),
+    LETTER("Letter (216×279 mm)", 612, 792, 32),
+}
+
+data class DocRun(
+    val text: String,
+    val isBold: Boolean = false,
+    val isItalic: Boolean = false,
+    val isUnderline: Boolean = false,
+    val isStrikethrough: Boolean = false,
+    val isSuperscript: Boolean = false,
+    val isSubscript: Boolean = false,
+    val textColorHex: String? = null,
+    val highlightHex: String? = null,
+    val fontSizeSp: Int? = null,
+    val fontFamily: String? = null,
+)
+
+data class DocTable(
+    val rows: List<List<String>>,
+    val headerColorHex: String = "0F2B46",
+    val hasHeaderRow: Boolean = true,
+    val bordersVisible: Boolean = true,
+) {
+    val colCount: Int get() = rows.maxOfOrNull { it.size } ?: 0
+    val rowCount: Int get() = rows.size
+
+    fun withCell(r: Int, c: Int, value: String): DocTable {
+        val targetR = maxOf(rows.size, r + 1)
+        val targetC = maxOf(colCount, c + 1)
+        val updated = MutableList(targetR) { ri ->
+            val existing = rows.getOrNull(ri).orEmpty()
+            MutableList(targetC) { ci -> existing.getOrNull(ci).orEmpty() }
+        }
+        updated[r][c] = value
+        return copy(rows = updated)
+    }
+
+    fun withAddedRow(): DocTable {
+        val c = maxOf(colCount, 2)
+        return copy(rows = rows + listOf(List(c) { "" }))
+    }
+
+    fun withAddedColumn(): DocTable {
+        val newCols = maxOf(colCount, 1) + 1
+        return copy(rows = rows.map { it + List(newCols - it.size) { "" } })
+    }
+}
 
 data class DocParagraph(
     val id: Long = nextId(),
@@ -12,48 +64,170 @@ data class DocParagraph(
     val isItalic: Boolean = false,
     val isUnderline: Boolean = false,
     val isStrikethrough: Boolean = false,
+    val isSuperscript: Boolean = false,
+    val isSubscript: Boolean = false,
     val isBullet: Boolean = false,
     val isNumbered: Boolean = false,
-    val headingLevel: Int = 0, // 0=body, 1=H1, 2=H2
+    val headingLevel: Int = 0, // 0=body, 1=H1, 2=H2, 3=H3
     val alignment: ParagraphAlignment = ParagraphAlignment.LEFT,
     val textColorHex: String? = null, // e.g. "0F172A", "1D4ED8", "DC2626"
     val highlightHex: String? = null, // e.g. "FEF08A"
     val fontSizeSp: Int? = null, // e.g. 12, 14, 16, 18, 22
-    val fontFamily: String? = null, // null/"Sans", "Serif", "Mono"
+    val fontFamily: String? = null, // null/"Sans", "Serif", "Mono", "Math"
+    val runs: List<DocRun> = emptyList(),
+    val table: DocTable? = null,
+    val mathNode: MathNode? = null,
+    val mathRaw: String? = null,
+    val isPageBreak: Boolean = false,
+    val indentLevel: Int = 0, // 0..4
+    val spaceAfterDp: Int = 6,
 ) {
+    val isSpecialBlock: Boolean get() = table != null || mathNode != null || isPageBreak
+
+    fun effectiveText(): String = when {
+        mathNode != null -> mathNode.toReadableText()
+        table != null -> table.rows.joinToString("\n") { it.joinToString(" | ") }
+        runs.isNotEmpty() && text.isEmpty() -> runs.joinToString("") { it.text }
+        else -> text
+    }
+
     companion object {
         private var counter = 1L
         fun nextId(): Long = counter++
     }
 }
 
+data class IndexedParagraph(
+    val index: Int,
+    val paragraph: DocParagraph,
+)
+
+data class DocumentStats(
+    val wordCount: Int,
+    val charCount: Int,
+    val paragraphCount: Int,
+    val pageCount: Int,
+    val tableCount: Int,
+    val formulaCount: Int,
+    val readingMinutes: Int,
+)
+
 data class DocxContent(
     val paragraphs: List<DocParagraph>,
+    val headerText: String = "",
+    val footerText: String = "",
+    val pageSize: PageSizePreset = PageSizePreset.A4,
 ) {
     fun toPlainText(): String {
         var num = 0
         return paragraphs.joinToString("\n") { p ->
             when {
-                p.isNumbered && p.text.isNotBlank() -> {
-                    num++
-                    "$num. ${p.text}"
-                }
-                p.isBullet && p.text.isNotBlank() -> {
+                p.isPageBreak -> {
                     num = 0
-                    "• ${p.text}"
+                    "\n--- SƏHİFƏ BÖLMƏSİ ---\n"
+                }
+                p.mathNode != null -> {
+                    num = 0
+                    p.mathNode.toReadableText()
+                }
+                p.table != null -> {
+                    num = 0
+                    p.table.rows.joinToString("\n") { it.joinToString("\t") }
+                }
+                p.isNumbered && p.effectiveText().isNotBlank() -> {
+                    num++
+                    "$num. ${p.effectiveText()}"
+                }
+                p.isBullet && p.effectiveText().isNotBlank() -> {
+                    num = 0
+                    "• ${p.effectiveText()}"
                 }
                 else -> {
                     num = 0
-                    p.text
+                    p.effectiveText()
                 }
             }
         }
     }
 
-    fun wordCount(): Int = paragraphs
-        .sumOf { p -> p.text.trim().split(Regex("\\s+")).count { it.isNotBlank() } }
+    /**
+     * Splits paragraphs into discrete visual pages (A4 or Letter), honoring explicit Word page
+     * breaks (<w:br w:type="page"/>) and estimating wrapped line height so multi-page documents
+     * match Microsoft Word & Google Docs Print Layout.
+     */
+    fun paginate(charsPerLine: Int = 56): List<List<IndexedParagraph>> {
+        val pages = mutableListOf<MutableList<IndexedParagraph>>()
+        var current = mutableListOf<IndexedParagraph>()
+        var usedUnits = 0f
+        val maxUnits = pageSize.maxWeightLines.toFloat()
 
-    fun charCount(): Int = paragraphs.sumOf { it.text.length }
+        paragraphs.forEachIndexed { idx, p ->
+            if (p.isPageBreak) {
+                pages.add(current)
+                current = mutableListOf()
+                usedUnits = 0f
+                return@forEachIndexed
+            }
+
+            val weight = when {
+                p.table != null -> (p.table.rowCount.coerceAtLeast(1) * 2.1f) + 1.2f
+                p.mathNode != null -> when (p.mathNode) {
+                    is MathNode.Matrix -> (p.mathNode.rows.size.coerceAtLeast(2) * 1.85f) + 1.2f
+                    is MathNode.Fraction, is MathNode.Nary -> 3.0f
+                    else -> 2.0f
+                }
+                p.headingLevel == 1 -> 2.4f
+                p.headingLevel == 2 -> 1.8f
+                p.headingLevel == 3 -> 1.5f
+                else -> {
+                    val t = p.effectiveText()
+                    if (t.isBlank()) 0.7f
+                    else {
+                        val explicitLines = t.count { it == '\n' } + 1
+                        val wrappedLines = (t.length / charsPerLine.coerceAtLeast(32)) + 1
+                        maxOf(explicitLines, wrappedLines).toFloat() * 1.12f
+                    }
+                }
+            }
+
+            if (current.isNotEmpty() && usedUnits + weight > maxUnits) {
+                pages.add(current)
+                current = mutableListOf()
+                usedUnits = 0f
+            }
+            current.add(IndexedParagraph(idx, p))
+            usedUnits += weight
+        }
+
+        if (current.isNotEmpty() || pages.isEmpty()) {
+            pages.add(current)
+        }
+        return pages
+    }
+
+    fun wordCount(): Int = paragraphs
+        .sumOf { p ->
+            if (p.isPageBreak) 0
+            else p.effectiveText().trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        }
+
+    fun charCount(): Int = paragraphs.sumOf { if (it.isPageBreak) 0 else it.effectiveText().length }
+
+    fun stats(): DocumentStats {
+        val words = wordCount()
+        val pages = paginate().size.coerceAtLeast(1)
+        val tables = paragraphs.count { it.table != null }
+        val formulas = paragraphs.count { it.mathNode != null }
+        return DocumentStats(
+            wordCount = words,
+            charCount = charCount(),
+            paragraphCount = paragraphs.count { !it.isPageBreak },
+            pageCount = pages,
+            tableCount = tables,
+            formulaCount = formulas,
+            readingMinutes = maxOf(1, (words + 179) / 180),
+        )
+    }
 }
 
 data class ChartSeries(
@@ -244,15 +418,15 @@ object FormulaEvaluator {
                 "ROUND" -> {
                     val v = evalExprToDouble(args.getOrNull(0).orEmpty(), sheet, depth + 1) ?: return "#SƏHV!"
                     val digits = args.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(0, 6) ?: 0
-                    val factor = Math.pow(10.0, digits.toDouble())
-                    formatNumber(round(v * factor) / factor)
+                    val rounded = BigDecimal.valueOf(v).setScale(digits, RoundingMode.HALF_UP).toDouble()
+                    formatNumber(rounded)
                 }
                 "PERCENT" -> {
                     if (args.size < 2) return "#SƏHV!"
                     val part = evalExprToDouble(args[0], sheet, depth + 1) ?: return "#SƏHV!"
                     val total = evalExprToDouble(args[1], sheet, depth + 1) ?: return "#SƏHV!"
                     if (abs(total) < 1e-12) return "0%"
-                    String.format("%.1f%%", (part / total) * 100.0)
+                    String.format(Locale.US, "%.1f%%", (part / total) * 100.0)
                 }
                 "IF" -> {
                     if (args.size < 3) return "#SƏHV!"
@@ -337,6 +511,13 @@ object FormulaEvaluator {
         if (depth > 10) return null
         return try {
             val clean = expr.trim()
+            if (rangeRegex.matches(clean) || singleFuncRegex.matches(clean)) {
+                return evaluate("=$clean", sheet, depth + 1)
+                    .replace("%", "")
+                    .replace(",", ".")
+                    .trim()
+                    .toDoubleOrNull()
+            }
             val replaced = cellRefRegex.replace(clean) { match ->
                 val ref = parseRef(match.value)
                 if (ref == null) "0" else {

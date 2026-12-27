@@ -34,67 +34,150 @@ object PdfExportEngine {
     ): File {
         outputFile.parentFile?.mkdirs()
         val pdf = PdfDocument()
+        val pageW = content.pageSize.widthPt
+        val pageH = content.pageSize.heightPt
         val marginX = 48f
-        val marginTop = 52f
+        val marginTop = if (content.headerText.isNotBlank()) 62f else 50f
         val marginBottom = 52f
-        val usableWidth = (A4_WIDTH - marginX * 2).toInt()
+        val usableWidth = (pageW - marginX * 2).toInt()
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = Color.parseColor("#64748B")
             textSize = 9f
-        }
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1D4ED8")
         }
 
         var pageNum = 1
-        var page = pdf.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, pageNum).create())
+        var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
         var canvas = page.canvas
         var y = marginTop
 
+        fun drawHeaderAndRule() {
+            canvas.drawRect(0f, 0f, pageW.toFloat(), 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#00C897")
+            })
+            if (content.headerText.isNotBlank()) {
+                canvas.drawText(content.headerText, marginX, 34f, footerPaint)
+                canvas.drawLine(marginX, 42f, pageW - marginX, 42f, Paint().apply {
+                    color = Color.parseColor("#E2E8F0")
+                    strokeWidth = 0.7f
+                })
+            }
+        }
+
         fun finishPage() {
-            drawWatermark(canvas, A4_WIDTH, A4_HEIGHT, watermark)
-            drawPageNumber(canvas, A4_WIDTH, A4_HEIGHT, pageNum, footerPaint)
+            drawWatermark(canvas, pageW, pageH, watermark)
+            if (content.footerText.isNotBlank()) {
+                canvas.drawText(content.footerText, marginX, pageH - 22f, footerPaint)
+            }
+            drawPageNumber(canvas, pageW, pageH, pageNum, footerPaint)
             pdf.finishPage(page)
         }
 
         fun nextPage() {
             finishPage()
             pageNum++
-            page = pdf.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, pageNum).create())
+            page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
             canvas = page.canvas
             y = marginTop
+            drawHeaderAndRule()
         }
 
-        canvas.drawRect(0f, 0f, A4_WIDTH.toFloat(), 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#16A34A")
-        })
+        drawHeaderAndRule()
 
         var numberedCounter = 0
         for (p in content.paragraphs) {
-            val text = when {
-                p.isNumbered && p.text.isNotBlank() -> {
-                    numberedCounter++
-                    "$numberedCounter.  ${p.text}"
+            if (p.isPageBreak) {
+                numberedCounter = 0
+                nextPage()
+                continue
+            }
+
+            // Real Table Block rendering
+            if (p.table != null) {
+                numberedCounter = 0
+                val tbl = p.table
+                val cols = tbl.colCount.coerceAtLeast(1)
+                val colW = usableWidth.toFloat() / cols
+                val rowH = 24f
+                val hdrPaint = Paint().apply {
+                    color = runCatching { Color.parseColor("#${tbl.headerColorHex.removePrefix("#")}") }
+                        .getOrDefault(Color.parseColor("#0F2B46"))
                 }
-                p.isBullet && p.text.isNotBlank() -> {
+                val zebraPaint = Paint().apply { color = Color.parseColor("#F8FAFC") }
+                val borderPaint = Paint().apply {
+                    color = Color.parseColor("#CBD5E1")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.7f
+                }
+                val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#1E293B")
+                    textSize = 9.5f
+                }
+                val hdrTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 9.5f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+
+                if (y + rowH * 2 > pageH - marginBottom && y > marginTop) nextPage()
+                y += 4f
+                tbl.rows.forEachIndexed { rIdx, row ->
+                    if (y + rowH > pageH - marginBottom) nextPage()
+                    val isHdr = rIdx == 0 && tbl.hasHeaderRow
+                    if (isHdr) canvas.drawRect(marginX, y, marginX + usableWidth, y + rowH, hdrPaint)
+                    else if (rIdx % 2 == 0) canvas.drawRect(marginX, y, marginX + usableWidth, y + rowH, zebraPaint)
+                    for (cIdx in 0 until cols) {
+                        val cx = marginX + cIdx * colW
+                        if (tbl.bordersVisible) canvas.drawRect(cx, y, cx + colW, y + rowH, borderPaint)
+                        val txt = row.getOrNull(cIdx).orEmpty().replace('\n', ' ')
+                        val tp = if (isHdr) hdrTextPaint else cellPaint
+                        canvas.drawText(clipToWidth(txt, colW - 8f, tp), cx + 4f, y + rowH / 2f + 3.5f, tp)
+                    }
+                    y += rowH
+                }
+                y += 10f
+                continue
+            }
+
+            // Real 2D Math / Matrix Block rendering
+            if (p.mathNode != null) {
+                numberedCounter = 0
+                val estH = when (val mn = p.mathNode) {
+                    is MathNode.Matrix -> (mn.rows.size.coerceAtLeast(1) * 20f) + 20f
+                    is MathNode.Fraction, is MathNode.Nary -> 46f
+                    else -> 32f
+                }
+                if (y + estH > pageH - marginBottom && y > marginTop) nextPage()
+                drawMathBlockOnPdf(canvas, p.mathNode, pageW / 2f, y + 6f, usableWidth.toFloat())
+                y += estH + 8f
+                continue
+            }
+
+            val rawBody = p.effectiveText()
+            val text = when {
+                p.isNumbered && rawBody.isNotBlank() -> {
+                    numberedCounter++
+                    "$numberedCounter.  $rawBody"
+                }
+                p.isBullet && rawBody.isNotBlank() -> {
                     numberedCounter = 0
-                    "•  ${p.text}"
+                    "•  $rawBody"
                 }
                 else -> {
                     numberedCounter = 0
-                    p.text
+                    rawBody
                 }
             }
             if (text.isBlank()) {
                 y += 10f
-                if (y > A4_HEIGHT - marginBottom) nextPage()
+                if (y > pageH - marginBottom) nextPage()
                 continue
             }
 
             val size = when {
                 p.headingLevel == 1 -> 18f
                 p.headingLevel == 2 -> 14f
-                p.fontSizeSp != null -> p.fontSizeSp.toFloat().coerceIn(9f, 26f) * 0.78f
+                p.headingLevel == 3 -> 12.5f
+                p.fontSizeSp != null -> p.fontSizeSp.toFloat().coerceIn(8f, 28f) * 0.80f
                 else -> 11f
             }
             val style = when {
@@ -110,7 +193,7 @@ object PdfExportEngine {
             }
             val textColor = runCatching {
                 if (!p.textColorHex.isNullOrBlank()) Color.parseColor("#${p.textColorHex.removePrefix("#")}")
-                else if (p.headingLevel == 1) Color.parseColor("#0F172A")
+                else if (p.headingLevel == 1) Color.parseColor("#0F2B46")
                 else Color.parseColor("#1E293B")
             }.getOrDefault(Color.parseColor("#1E293B"))
 
@@ -126,9 +209,11 @@ object PdfExportEngine {
                 ParagraphAlignment.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
                 ParagraphAlignment.LEFT, ParagraphAlignment.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
             }
+            val indentPx = (p.indentLevel * 18f).coerceAtMost(72f)
+            val lineW = (usableWidth - indentPx.toInt()).coerceAtLeast(100)
 
             val layout = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                StaticLayout.Builder.obtain(text, 0, text.length, textPaint, usableWidth)
+                StaticLayout.Builder.obtain(text, 0, text.length, textPaint, lineW)
                     .setAlignment(layoutAlign)
                     .setLineSpacing(0f, 1.32f)
                     .setIncludePad(false)
@@ -140,10 +225,10 @@ object PdfExportEngine {
                     .build()
             } else {
                 @Suppress("DEPRECATION")
-                StaticLayout(text, textPaint, usableWidth, layoutAlign, 1.32f, 0f, false)
+                StaticLayout(text, textPaint, lineW, layoutAlign, 1.32f, 0f, false)
             }
 
-            if (y + layout.height > A4_HEIGHT - marginBottom && y > marginTop) {
+            if (y + layout.height > pageH - marginBottom && y > marginTop) {
                 nextPage()
             }
 
@@ -154,7 +239,7 @@ object PdfExportEngine {
                     }.getOrDefault(Color.parseColor("#FEF08A"))
                 }
                 canvas.drawRoundRect(
-                    RectF(marginX - 3f, y - 1f, A4_WIDTH - marginX + 3f, y + layout.height + 2f),
+                    RectF(marginX + indentPx - 3f, y - 1f, pageW - marginX + 3f, y + layout.height + 2f),
                     4f,
                     4f,
                     hlPaint,
@@ -162,7 +247,7 @@ object PdfExportEngine {
             }
 
             canvas.save()
-            canvas.translate(marginX, y)
+            canvas.translate(marginX + indentPx, y)
             layout.draw(canvas)
             canvas.restore()
             y += layout.height + when (p.headingLevel) {
@@ -176,6 +261,82 @@ object PdfExportEngine {
         FileOutputStream(outputFile).use { pdf.writeTo(it) }
         pdf.close()
         return outputFile
+    }
+
+    private fun drawMathBlockOnPdf(
+        canvas: Canvas,
+        node: MathNode,
+        centerX: Float,
+        topY: Float,
+        maxWidth: Float,
+    ) {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F2B46")
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F2B46")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+        }
+        when (node) {
+            is MathNode.Matrix -> {
+                val rows = node.rows.size.coerceAtLeast(1)
+                val cols = node.rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
+                val cellW = (maxWidth * 0.8f / cols).coerceIn(28f, 64f)
+                val rowH = 19f
+                val matW = cellW * cols
+                val matH = rowH * rows
+                val startX = centerX - matW / 2f
+                val startY = topY + 6f
+                // Draw brackets
+                if (node.openDelim.isNotEmpty()) {
+                    val bx = startX - 6f
+                    when (node.openDelim) {
+                        "|" -> canvas.drawLine(bx, startY, bx, startY + matH, strokePaint)
+                        else -> {
+                            canvas.drawLine(bx, startY, bx, startY + matH, strokePaint)
+                            canvas.drawLine(bx, startY, bx + 5f, startY, strokePaint)
+                            canvas.drawLine(bx, startY + matH, bx + 5f, startY + matH, strokePaint)
+                        }
+                    }
+                }
+                if (node.closeDelim.isNotEmpty()) {
+                    val rx = startX + matW + 6f
+                    when (node.closeDelim) {
+                        "|" -> canvas.drawLine(rx, startY, rx, startY + matH, strokePaint)
+                        else -> {
+                            canvas.drawLine(rx, startY, rx, startY + matH, strokePaint)
+                            canvas.drawLine(rx, startY, rx - 5f, startY, strokePaint)
+                            canvas.drawLine(rx, startY + matH, rx - 5f, startY + matH, strokePaint)
+                        }
+                    }
+                }
+                node.rows.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, cell ->
+                        canvas.drawText(
+                            cell.toReadableText(),
+                            startX + c * cellW + cellW / 2f,
+                            startY + r * rowH + rowH * 0.7f,
+                            textPaint,
+                        )
+                    }
+                }
+            }
+            is MathNode.Fraction -> {
+                val numTxt = node.numerator.toReadableText()
+                val denTxt = node.denominator.toReadableText()
+                val barW = maxOf(textPaint.measureText(numTxt), textPaint.measureText(denTxt), 30f) + 12f
+                canvas.drawText(numTxt, centerX, topY + 14f, textPaint)
+                canvas.drawLine(centerX - barW / 2f, topY + 19f, centerX + barW / 2f, topY + 19f, strokePaint)
+                canvas.drawText(denTxt, centerX, topY + 34f, textPaint)
+            }
+            else -> {
+                canvas.drawText(clipToWidth(node.toReadableText(), maxWidth, textPaint), centerX, topY + 18f, textPaint)
+            }
+        }
     }
 
     fun exportSpreadsheetToPdf(

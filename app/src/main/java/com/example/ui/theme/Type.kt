@@ -22,6 +22,38 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Bold),
 )
 
+val NotoSansFontFamily = FontFamily(
+    Font(R.font.noto_sans, FontWeight.Normal),
+    Font(R.font.noto_sans, FontWeight.Medium),
+    Font(R.font.noto_sans, FontWeight.SemiBold),
+    Font(R.font.noto_sans, FontWeight.Bold),
+)
+
+val NotoSerifFontFamily = FontFamily(
+    Font(R.font.noto_serif, FontWeight.Normal),
+    Font(R.font.noto_serif, FontWeight.Medium),
+    Font(R.font.noto_serif, FontWeight.SemiBold),
+    Font(R.font.noto_serif, FontWeight.Bold),
+)
+
+val NotoMathFontFamily = FontFamily(
+    Font(R.font.noto_sans_math, FontWeight.Normal),
+)
+
+val JetBrainsMonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold),
+)
+
+fun resolveDocFontFamily(name: String?): FontFamily = when (name?.lowercase()) {
+    "serif", "times", "times new roman", "georgia" -> NotoSerifFontFamily
+    "mono", "monospace", "courier", "courier new", "consolas" -> JetBrainsMonoFontFamily
+    "math", "cambria math", "symbol" -> NotoMathFontFamily
+    else -> NotoSansFontFamily
+}
+
 /**
  * Compact, crisp typography scale tuned for 320–412dp Android phones so titles and body paragraphs
  * wrap cleanly without overflowing or clipping horizontally.

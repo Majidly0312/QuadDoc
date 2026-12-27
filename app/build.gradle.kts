@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.quaddoc.qxdvmp"
     minSdk = 24
     targetSdk = 37
-    versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 2
-    versionName = (project.findProperty("versionName") as String?) ?: "0.2.0-beta.1"
+    versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 3
+    versionName = (project.findProperty("versionName") as String?) ?: "0.3.0-beta.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -121,6 +121,7 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.pdfbox.android)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

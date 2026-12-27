@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,12 +32,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Draw
@@ -44,19 +48,30 @@ import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
 import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatClear
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.FormatPaint
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.InsertPageBreak
 import androidx.compose.material.icons.outlined.KeyboardHide
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Subscript
+import androidx.compose.material.icons.outlined.Superscript
 import androidx.compose.material.icons.outlined.Title
+import androidx.compose.material.icons.outlined.Toc
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -66,6 +81,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -77,10 +93,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,49 +110,77 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.docengine.DocParagraph
+import com.example.core.docengine.DocRun
+import com.example.core.docengine.DocTable
 import com.example.core.docengine.DocxContent
+import com.example.core.docengine.MathNode
+import com.example.core.docengine.PageSizePreset
 import com.example.core.docengine.ParagraphAlignment
 import com.example.core.model.DocFormat
 import com.example.data.local.DocumentEntity
 import com.example.ui.components.parseHexSafe
+import com.example.ui.screens.PremiumFeature
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.NavyBrand
+import com.example.ui.theme.TealMint
+import com.example.ui.theme.resolveDocFontFamily
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val FONT_SIZES = listOf(11, 12, 14, 16, 18, 22)
-private val FONT_FAMILIES = listOf("Sans", "Serif", "Mono")
-private val TEXT_COLORS = listOf("0F172A", "16A34A", "2563EB", "DC2626", "D97706", "6366F1")
-private val HIGHLIGHT_COLORS: List<String?> = listOf(null, "FEF08A", "BBF7D0", "BFDBFE", "FECACA")
-private const val MAX_HISTORY = 30
-
 private enum class WordRibbonTab(val labelAz: String) {
     HOME("Əsas"),
-    INSERT("Əlavə et"),
-    LAYOUT("Səhifə"),
+    INSERT("Əlavə"),
+    LAYOUT("Düzən"),
     REVIEW("Baxış"),
 }
 
-private enum class PaperTheme(val labelAz: String, val bg: Color, val ink: Color, val muted: Color) {
-    WHITE("Ağ A4", Color(0xFFFFFFFF), Color(0xFF0F172A), Color(0xFF64748B)),
-    SEPIA("Sepiya", Color(0xFFFAF3E3), Color(0xFF2D2418), Color(0xFF7D6B52)),
-    NIGHT("Qaranlıq", Color(0xFF192220), Color(0xFFEBF2EF), Color(0xFF8FA29B)),
+private enum class PaperTheme(val labelAz: String, val bg: Color, val deskBg: Color, val ink: Color, val muted: Color) {
+    WHITE("Ağ", Color(0xFFFFFFFF), Color(0xFFDCE3EC), Color(0xFF182230), Color(0xFF64748B)),
+    SEPIA("Sepiya", Color(0xFFFBF3E4), Color(0xFFD9CFC0), Color(0xFF3E2C1E), Color(0xFF7D6B5D)),
+    NIGHT("Gecə", Color(0xFF1A2535), Color(0xFF0C131D), Color(0xFFE6EDF5), Color(0xFF8FA3BA)),
 }
 
 private enum class PageMargin(val labelAz: String, val dpVal: Int) {
-    NARROW("Dar", 12),
+    NARROW("Dar", 14),
     NORMAL("Normal", 22),
-    WIDE("Geniş", 34),
+    WIDE("Geniş", 32),
 }
+
+private val TEXT_COLORS = listOf(
+    "182230" to "Tünd",
+    "0F2B46" to "Göy",
+    "00A47B" to "Yaşıl",
+    "1D4ED8" to "Mavi",
+    "DC2626" to "Qırmızı",
+    "7C3AED" to "Bənövşəyi",
+    "64748B" to "Boz",
+)
+
+private val HIGHLIGHT_COLORS = listOf(
+    null to "Yox",
+    "FEF08A" to "Sarı",
+    "BBF7D0" to "Yaşıl",
+    "BFDBFE" to "Mavi",
+    "FECACA" to "Çəhrayı",
+)
+
+private val FONT_FAMILIES = listOf("Sans", "Serif", "Mono", "Math")
+private val FONT_SIZES = listOf(10, 11, 12, 14, 16, 18, 22, 26)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,6 +188,8 @@ fun DocxTextEditorScreen(
     doc: DocumentEntity,
     content: DocxContent,
     isDirty: Boolean,
+    isProActive: Boolean = false,
+    onRequestPremiumAction: (PremiumFeature, () -> Unit) -> Unit = { _, action -> action() },
     onContentChange: (DocxContent) -> Unit,
     onSave: () -> Unit,
     onConvertPdf: () -> Unit,
@@ -150,31 +198,47 @@ fun DocxTextEditorScreen(
     onExport: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val format = DocFormat.fromExtension(doc.extension)
-    val isDocx = format == DocFormat.DOCX
     val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val isDocx = DocFormat.fromExtension(doc.extension).isWordLike
 
     var activeTab by remember { mutableStateOf(WordRibbonTab.HOME) }
-    var readOnly by remember { mutableStateOf(false) }
     var activeIndex by remember { mutableIntStateOf(0) }
+    var readOnly by remember { mutableStateOf(false) }
+    var pagedView by remember { mutableStateOf(true) } // Distinct A4 pages vs Continuous web view
     var paperTheme by remember { mutableStateOf(PaperTheme.WHITE) }
     var pageMargin by remember { mutableStateOf(PageMargin.NORMAL) }
-    var lineSpacing by remember { mutableStateOf(1.38f) }
-
-    var showExitConfirm by remember { mutableStateOf(false) }
+    var lineSpacing by remember { mutableFloatStateOf(1.38f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var menuOpen by remember { mutableStateOf(false) }
     var showFindDialog by remember { mutableStateOf(false) }
+    var showOutlineSheet by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     var showFontMenu by remember { mutableStateOf(false) }
     var showSizeMenu by remember { mutableStateOf(false) }
     var showColorMenu by remember { mutableStateOf(false) }
     var showHighlightMenu by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var showSymbolPicker by remember { mutableStateOf(false) }
+    var showHeaderFooterDialog by remember { mutableStateOf(false) }
+    var mathBuilderTargetIdx by remember { mutableStateOf<Int?>(null) }
+    var showMathBuilder by remember { mutableStateOf(false) }
+    var copiedStyle by remember { mutableStateOf<DocParagraph?>(null) }
 
-    val undoStack = remember(doc.id) { mutableStateListOf<DocxContent>() }
-    val redoStack = remember(doc.id) { mutableStateListOf<DocxContent>() }
+    val undoStack = remember { mutableStateListOf<DocxContent>() }
+    val redoStack = remember { mutableStateListOf<DocxContent>() }
+
+    val safeIndex = activeIndex.coerceIn(0, (content.paragraphs.size - 1).coerceAtLeast(0))
+    val activeParagraph = content.paragraphs.getOrNull(safeIndex)
+    val stats = remember(content) { content.stats() }
+    val pages = remember(content, pagedView) {
+        if (pagedView) content.paginate()
+        else listOf(content.paragraphs.mapIndexed { idx, p -> com.example.core.docengine.IndexedParagraph(idx, p) })
+    }
 
     fun pushChange(newContent: DocxContent) {
+        if (undoStack.size >= 35) undoStack.removeAt(0)
         undoStack.add(content)
-        if (undoStack.size > MAX_HISTORY) undoStack.removeAt(0)
         redoStack.clear()
         onContentChange(newContent)
     }
@@ -195,40 +259,59 @@ fun DocxTextEditorScreen(
         }
     }
 
-    val safeIndex = activeIndex.coerceIn(0, (content.paragraphs.size - 1).coerceAtLeast(0))
-    val activeParagraph = content.paragraphs.getOrNull(safeIndex)
-
-    fun updateParagraph(index: Int, transform: (DocParagraph) -> DocParagraph) {
-        val updated = content.paragraphs.toMutableList()
-        if (index in updated.indices) {
-            updated[index] = transform(updated[index])
-            pushChange(DocxContent(updated))
+    fun updateParagraph(idx: Int, transform: (DocParagraph) -> DocParagraph) {
+        val list = content.paragraphs.toMutableList()
+        if (idx in list.indices) {
+            list[idx] = transform(list[idx])
+            pushChange(content.copy(paragraphs = list))
         }
     }
 
-    fun insertParagraphAfter(text: String, heading: Int = 0, isBold: Boolean = false, isBullet: Boolean = false, isNumbered: Boolean = false) {
-        val updated = content.paragraphs.toMutableList()
-        val insertAt = (safeIndex + 1).coerceIn(0, updated.size)
-        updated.add(
-            insertAt,
-            DocParagraph(text = text, headingLevel = heading, isBold = isBold, isBullet = isBullet, isNumbered = isNumbered),
-        )
-        pushChange(DocxContent(updated))
+    fun insertBlockAfter(block: DocParagraph) {
+        val list = content.paragraphs.toMutableList()
+        val insertAt = (safeIndex + 1).coerceIn(0, list.size)
+        list.add(insertAt, block)
+        pushChange(content.copy(paragraphs = list))
         activeIndex = insertAt
     }
 
-    val handleBack = { if (isDirty) showExitConfirm = true else onBack() }
+    fun insertParagraphAfter(text: String, heading: Int = 0) =
+        insertBlockAfter(DocParagraph(text = text, headingLevel = heading, isBold = heading > 0))
+
+    fun insertSymbol(symbol: String) {
+        val p = activeParagraph ?: return
+        if (p.isSpecialBlock) {
+            insertParagraphAfter(symbol)
+        } else {
+            updateParagraph(safeIndex) { it.copy(text = it.text + symbol, runs = emptyList()) }
+        }
+    }
+
+    fun toggleCase() {
+        val p = activeParagraph ?: return
+        if (p.isSpecialBlock || p.text.isEmpty()) return
+        val next = when {
+            p.text == p.text.uppercase() -> p.text.lowercase()
+            p.text == p.text.lowercase() -> p.text.replaceFirstChar { it.titlecase() }
+            else -> p.text.uppercase()
+        }
+        updateParagraph(safeIndex) { it.copy(text = next, runs = emptyList()) }
+    }
+
+    val handleBack = {
+        if (isDirty) showExitConfirm = true else onBack()
+    }
     BackHandler(onBack = handleBack)
 
     val displayName = if (doc.title.endsWith(".${doc.extension}", true)) doc.title
     else "${doc.title}.${doc.extension.lowercase()}"
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = paperTheme.deskBg,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = com.example.ui.theme.NavyBrand,
+                    containerColor = NavyBrand,
                     navigationIconContentColor = Color.White,
                     titleContentColor = Color.White,
                     actionIconContentColor = Color.White,
@@ -248,22 +331,30 @@ fun DocxTextEditorScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (isDirty) {
-                            Text(
-                                text = "Yadda saxlanmayıb",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = com.example.ui.theme.TealMint,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = if (isDirty) "Saxlanmayıb • ${stats.pageCount} səh." else "${stats.pageCount} səh. • ${stats.wordCount} söz",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isDirty) TealMint else Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
                     }
                 },
                 actions = {
+                    IconButton(onClick = { readOnly = !readOnly }) {
+                        Icon(
+                            if (readOnly) Icons.Outlined.Edit else Icons.Outlined.Visibility,
+                            contentDescription = if (readOnly) "Redaktə" else "Oxuma",
+                            tint = if (readOnly) TealMint else Color.White,
+                        )
+                    }
+                    IconButton(onClick = { showOutlineSheet = true }) {
+                        Icon(Icons.Outlined.Toc, contentDescription = "Mündəricat", tint = Color.White)
+                    }
                     IconButton(onClick = onSave, modifier = Modifier.testTag("editor_save_btn")) {
                         Icon(
                             Icons.Outlined.Save,
                             contentDescription = "Saxla",
-                            tint = if (isDirty) com.example.ui.theme.TealMint else Color.White,
+                            tint = if (isDirty) TealMint else Color.White,
                         )
                     }
                     Box {
@@ -272,9 +363,9 @@ fun DocxTextEditorScreen(
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text(if (readOnly) "Redaktə rejimi" else "Oxuma rejimi") },
-                                leadingIcon = { Icon(if (readOnly) Icons.Outlined.Edit else Icons.Outlined.Visibility, null) },
-                                onClick = { menuOpen = false; readOnly = !readOnly },
+                                text = { Text(if (pagedView) "Axıcı görünüş (Web)" else "Səhifə görünüşü (A4)") },
+                                leadingIcon = { Icon(Icons.Outlined.Article, null) },
+                                onClick = { menuOpen = false; pagedView = !pagedView },
                             )
                             DropdownMenuItem(
                                 text = { Text("Axtar və əvəzlə") },
@@ -307,18 +398,14 @@ fun DocxTextEditorScreen(
             )
         },
         bottomBar = {
-            // Showcase-matched bottom utility bar (Undo, Redo, +Paragraph, word count, Hide Keyboard)
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-            ) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Column(modifier = Modifier.navigationBarsPadding()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(horizontal = 8.dp),
+                            .height(50.dp)
+                            .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -339,23 +426,23 @@ fun DocxTextEditorScreen(
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                 )
                             }
-                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "${content.wordCount()} söz",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "${stats.pageCount}s • ${stats.wordCount} söz",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (!readOnly) {
                                 TextButton(onClick = { insertParagraphAfter("") }) {
-                                    Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(2.dp))
-                                    Text("Abzas")
+                                    Text("Abzas", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
                             }
                             IconButton(onClick = { keyboard?.hide() }) {
-                                Icon(Icons.Outlined.KeyboardHide, contentDescription = "Klaviaturanı gizlət")
+                                Icon(Icons.Outlined.KeyboardHide, contentDescription = "Klaviaturanı gizlət", modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -369,7 +456,7 @@ fun DocxTextEditorScreen(
                 .padding(innerPadding)
                 .imePadding(),
         ) {
-            // Microsoft Word Mobile Tabbed Ribbon (Home | Insert | Layout | Review)
+            // Microsoft Word / Google Docs Mobile Tabbed Ribbon
             if (isDocx && !readOnly) {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     Column {
@@ -383,7 +470,7 @@ fun DocxTextEditorScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(42.dp)
                                         .clickable { activeTab = tab },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -391,16 +478,17 @@ fun DocxTextEditorScreen(
                                         text = tab.labelAz,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (selected) TealMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     if (selected) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
-                                                .fillMaxWidth(0.75f)
+                                                .fillMaxWidth(0.7f)
                                                 .height(2.5.dp)
-                                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
+                                                .background(TealMint, RoundedCornerShape(2.dp)),
                                         )
                                     }
                                 }
@@ -408,161 +496,116 @@ fun DocxTextEditorScreen(
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Ribbon Controls Body
                         when (activeTab) {
                             WordRibbonTab.HOME -> Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                // Row 1: Font family + Font size + H1/H2/P
+                                // Row 1: Font + Size + Styles (H1/H2/H3/P) + Case + Format Painter
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Box {
-                                        RibbonSelectChip(
-                                            label = activeParagraph?.fontFamily ?: "Sans",
-                                            onClick = { showFontMenu = true },
-                                            minWidth = 86.dp,
-                                        )
+                                        RibbonSelectChip(activeParagraph?.fontFamily ?: "Sans", { showFontMenu = true }, 78.dp)
                                         DropdownMenu(expanded = showFontMenu, onDismissRequest = { showFontMenu = false }) {
                                             FONT_FAMILIES.forEach { fam ->
                                                 DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            fam,
-                                                            fontFamily = when (fam) {
-                                                                "Serif" -> FontFamily.Serif
-                                                                "Mono" -> FontFamily.Monospace
-                                                                else -> FontFamily.SansSerif
-                                                            },
-                                                        )
-                                                    },
+                                                    text = { Text(fam, fontFamily = resolveDocFontFamily(fam)) },
                                                     onClick = {
-                                                        showFontMenu = false
                                                         updateParagraph(safeIndex) { it.copy(fontFamily = if (fam == "Sans") null else fam) }
+                                                        showFontMenu = false
                                                     },
                                                 )
                                             }
                                         }
                                     }
                                     Box {
-                                        RibbonSelectChip(
-                                            label = "${activeParagraph?.fontSizeSp ?: 12} pt",
-                                            onClick = { showSizeMenu = true },
-                                            minWidth = 66.dp,
-                                        )
+                                        RibbonSelectChip("${activeParagraph?.fontSizeSp ?: 14}", { showSizeMenu = true }, 56.dp)
                                         DropdownMenu(expanded = showSizeMenu, onDismissRequest = { showSizeMenu = false }) {
                                             FONT_SIZES.forEach { sz ->
                                                 DropdownMenuItem(
                                                     text = { Text("$sz pt") },
                                                     onClick = {
+                                                        updateParagraph(safeIndex) { it.copy(headingLevel = 0, fontSizeSp = sz) }
                                                         showSizeMenu = false
-                                                        updateParagraph(safeIndex) { it.copy(fontSizeSp = sz, headingLevel = 0) }
                                                     },
                                                 )
                                             }
                                         }
                                     }
-                                    RibbonStylePill(
-                                        label = "H1",
-                                        active = activeParagraph?.headingLevel == 1,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(headingLevel = if (it.headingLevel == 1) 0 else 1) } },
-                                    )
-                                    RibbonStylePill(
-                                        label = "H2",
-                                        active = activeParagraph?.headingLevel == 2,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(headingLevel = if (it.headingLevel == 2) 0 else 2) } },
-                                    )
+                                    VerticalRibbonDivider()
+                                    RibbonStylePill("H1", activeParagraph?.headingLevel == 1) {
+                                        updateParagraph(safeIndex) { it.copy(headingLevel = if (it.headingLevel == 1) 0 else 1, isBold = it.headingLevel != 1) }
+                                    }
+                                    RibbonStylePill("H2", activeParagraph?.headingLevel == 2) {
+                                        updateParagraph(safeIndex) { it.copy(headingLevel = if (it.headingLevel == 2) 0 else 2, isBold = it.headingLevel != 2) }
+                                    }
+                                    RibbonStylePill("H3", activeParagraph?.headingLevel == 3) {
+                                        updateParagraph(safeIndex) { it.copy(headingLevel = if (it.headingLevel == 3) 0 else 3, isBold = it.headingLevel != 3) }
+                                    }
+                                    RibbonStylePill("Aa", false) { toggleCase() }
+                                    RibbonActionPill(
+                                        icon = Icons.Outlined.FormatPaint,
+                                        label = if (copiedStyle != null) "Tətbiq et" else "Fırça",
+                                        badgePro = !isProActive && copiedStyle == null,
+                                    ) {
+                                        if (copiedStyle == null) {
+                                            onRequestPremiumAction(PremiumFeature.FORMAT_PAINTER) {
+                                                copiedStyle = activeParagraph
+                                            }
+                                        } else {
+                                            val st = copiedStyle!!
+                                            updateParagraph(safeIndex) {
+                                                it.copy(
+                                                    isBold = st.isBold,
+                                                    isItalic = st.isItalic,
+                                                    isUnderline = st.isUnderline,
+                                                    isStrikethrough = st.isStrikethrough,
+                                                    headingLevel = st.headingLevel,
+                                                    alignment = st.alignment,
+                                                    textColorHex = st.textColorHex,
+                                                    highlightHex = st.highlightHex,
+                                                    fontSizeSp = st.fontSizeSp,
+                                                    fontFamily = st.fontFamily,
+                                                    runs = emptyList(),
+                                                )
+                                            }
+                                            copiedStyle = null
+                                        }
+                                    }
                                 }
 
-                                // Row 2: B / I / U / S + Highlight + Text Color + Align + Lists
+                                // Row 2: B I U S x² x₂ + Color + Highlight + Align + Lists + Indent + Clear
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatBold,
-                                        label = "Qalın",
-                                        active = activeParagraph?.isBold == true,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(isBold = !it.isBold) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatItalic,
-                                        label = "Kursiv",
-                                        active = activeParagraph?.isItalic == true,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(isItalic = !it.isItalic) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatUnderlined,
-                                        label = "Altı xətli",
-                                        active = activeParagraph?.isUnderline == true,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(isUnderline = !it.isUnderline) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatStrikethrough,
-                                        label = "Üstü xətli",
-                                        active = activeParagraph?.isStrikethrough == true,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(isStrikethrough = !it.isStrikethrough) } },
-                                    )
-                                    VerticalRibbonDivider()
-
-                                    // Highlight swatch dropdown
-                                    Box {
-                                        Surface(
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { showHighlightMenu = true },
-                                            color = Color.Transparent,
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                            ) {
-                                                Text("ab", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(18.dp)
-                                                        .height(4.dp)
-                                                        .background(
-                                                            activeParagraph?.highlightHex?.let { parseHexSafe(it) } ?: Color(0xFFFEF08A),
-                                                            RoundedCornerShape(2.dp),
-                                                        ),
-                                                )
-                                            }
-                                        }
-                                        DropdownMenu(expanded = showHighlightMenu, onDismissRequest = { showHighlightMenu = false }) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                HIGHLIGHT_COLORS.forEach { hex ->
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(30.dp)
-                                                            .clip(CircleShape)
-                                                            .background(hex?.let { parseHexSafe(it) } ?: Color.Transparent)
-                                                            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                                            .clickable {
-                                                                showHighlightMenu = false
-                                                                updateParagraph(safeIndex) { it.copy(highlightHex = hex) }
-                                                            },
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        if (hex == null) Text("×", fontWeight = FontWeight.Bold)
-                                                    }
-                                                }
-                                            }
-                                        }
+                                    RibbonToggleIcon(Icons.Outlined.FormatBold, "Qalın", activeParagraph?.isBold == true) {
+                                        updateParagraph(safeIndex) { it.copy(isBold = !it.isBold, runs = emptyList()) }
                                     }
-
-                                    // Text color swatch dropdown
+                                    RibbonToggleIcon(Icons.Outlined.FormatItalic, "Kursiv", activeParagraph?.isItalic == true) {
+                                        updateParagraph(safeIndex) { it.copy(isItalic = !it.isItalic, runs = emptyList()) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatUnderlined, "Altı xətli", activeParagraph?.isUnderline == true) {
+                                        updateParagraph(safeIndex) { it.copy(isUnderline = !it.isUnderline, runs = emptyList()) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatStrikethrough, "Üstü xətli", activeParagraph?.isStrikethrough == true) {
+                                        updateParagraph(safeIndex) { it.copy(isStrikethrough = !it.isStrikethrough, runs = emptyList()) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.Superscript, "Üst indeks", activeParagraph?.isSuperscript == true) {
+                                        updateParagraph(safeIndex) { it.copy(isSuperscript = !it.isSuperscript, isSubscript = false, runs = emptyList()) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.Subscript, "Alt indeks", activeParagraph?.isSubscript == true) {
+                                        updateParagraph(safeIndex) { it.copy(isSubscript = !it.isSubscript, isSuperscript = false, runs = emptyList()) }
+                                    }
+                                    VerticalRibbonDivider()
+                                    // Text Color dropdown
                                     Box {
                                         Surface(
                                             modifier = Modifier
@@ -570,92 +613,105 @@ fun DocxTextEditorScreen(
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { showColorMenu = true },
                                             color = Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp),
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                             ) {
-                                                Text("A", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text("A", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                                                 Box(
                                                     modifier = Modifier
-                                                        .width(18.dp)
-                                                        .height(4.dp)
-                                                        .background(
-                                                            activeParagraph?.textColorHex?.let { parseHexSafe(it) } ?: MaterialTheme.colorScheme.primary,
-                                                            RoundedCornerShape(2.dp),
-                                                        ),
+                                                        .width(16.dp)
+                                                        .height(3.dp)
+                                                        .background(activeParagraph?.textColorHex?.let { parseHexSafe(it) } ?: NavyBrand, RoundedCornerShape(2.dp)),
                                                 )
                                             }
                                         }
                                         DropdownMenu(expanded = showColorMenu, onDismissRequest = { showColorMenu = false }) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                TEXT_COLORS.forEach { hex ->
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(30.dp)
-                                                            .clip(CircleShape)
-                                                            .background(parseHexSafe(hex))
-                                                            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                                            .clickable {
-                                                                showColorMenu = false
-                                                                updateParagraph(safeIndex) { it.copy(textColorHex = hex) }
-                                                            },
-                                                    )
-                                                }
+                                            TEXT_COLORS.forEach { (hex, name) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(name) },
+                                                    leadingIcon = {
+                                                        Box(Modifier.size(16.dp).clip(CircleShape).background(parseHexSafe(hex)))
+                                                    },
+                                                    onClick = {
+                                                        updateParagraph(safeIndex) { it.copy(textColorHex = hex, runs = emptyList()) }
+                                                        showColorMenu = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    // Highlight dropdown
+                                    Box {
+                                        Surface(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showHighlightMenu = true },
+                                            color = activeParagraph?.highlightHex?.let { parseHexSafe(it) } ?: Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text("ab", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NavyBrand, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp))
+                                        }
+                                        DropdownMenu(expanded = showHighlightMenu, onDismissRequest = { showHighlightMenu = false }) {
+                                            HIGHLIGHT_COLORS.forEach { (hex, name) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(name) },
+                                                    leadingIcon = {
+                                                        Box(
+                                                            Modifier
+                                                                .size(16.dp)
+                                                                .clip(CircleShape)
+                                                                .background(hex?.let { parseHexSafe(it) } ?: Color.Transparent)
+                                                                .border(1.dp, Color.Gray, CircleShape)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        updateParagraph(safeIndex) { it.copy(highlightHex = hex, runs = emptyList()) }
+                                                        showHighlightMenu = false
+                                                    },
+                                                )
                                             }
                                         }
                                     }
                                     VerticalRibbonDivider()
-
-                                    RibbonToggleIcon(
-                                        icon = Icons.AutoMirrored.Outlined.FormatAlignLeft,
-                                        label = "Sola",
-                                        active = activeParagraph?.alignment == ParagraphAlignment.LEFT,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.LEFT) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatAlignCenter,
-                                        label = "Mərkəzə",
-                                        active = activeParagraph?.alignment == ParagraphAlignment.CENTER,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.CENTER) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.AutoMirrored.Outlined.FormatAlignRight,
-                                        label = "Sağa",
-                                        active = activeParagraph?.alignment == ParagraphAlignment.RIGHT,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.RIGHT) } },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatAlignJustify,
-                                        label = "İki tərəfə",
-                                        active = activeParagraph?.alignment == ParagraphAlignment.JUSTIFY,
-                                        onClick = { updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.JUSTIFY) } },
-                                    )
+                                    RibbonToggleIcon(Icons.AutoMirrored.Outlined.FormatAlignLeft, "Sol", activeParagraph?.alignment == ParagraphAlignment.LEFT) {
+                                        updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.LEFT) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatAlignCenter, "Mərkəz", activeParagraph?.alignment == ParagraphAlignment.CENTER) {
+                                        updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.CENTER) }
+                                    }
+                                    RibbonToggleIcon(Icons.AutoMirrored.Outlined.FormatAlignRight, "Sağ", activeParagraph?.alignment == ParagraphAlignment.RIGHT) {
+                                        updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.RIGHT) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatAlignJustify, "İki tərəfli", activeParagraph?.alignment == ParagraphAlignment.JUSTIFY) {
+                                        updateParagraph(safeIndex) { it.copy(alignment = ParagraphAlignment.JUSTIFY) }
+                                    }
                                     VerticalRibbonDivider()
-
-                                    RibbonToggleIcon(
-                                        icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                        label = "Maddəli",
-                                        active = activeParagraph?.isBullet == true,
-                                        onClick = {
-                                            updateParagraph(safeIndex) {
-                                                it.copy(isBullet = !it.isBullet, isNumbered = false)
-                                            }
-                                        },
-                                    )
-                                    RibbonToggleIcon(
-                                        icon = Icons.Outlined.FormatListNumbered,
-                                        label = "Sıralı",
-                                        active = activeParagraph?.isNumbered == true,
-                                        onClick = {
-                                            updateParagraph(safeIndex) {
-                                                it.copy(isNumbered = !it.isNumbered, isBullet = false)
-                                            }
-                                        },
-                                    )
+                                    RibbonToggleIcon(Icons.AutoMirrored.Outlined.FormatListBulleted, "Siyahı", activeParagraph?.isBullet == true) {
+                                        updateParagraph(safeIndex) { it.copy(isBullet = !it.isBullet, isNumbered = false) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatListNumbered, "Nömrəli", activeParagraph?.isNumbered == true) {
+                                        updateParagraph(safeIndex) { it.copy(isNumbered = !it.isNumbered, isBullet = false) }
+                                    }
+                                    RibbonToggleIcon(Icons.AutoMirrored.Outlined.FormatIndentDecrease, "Girinti azalt", false) {
+                                        updateParagraph(safeIndex) { it.copy(indentLevel = (it.indentLevel - 1).coerceAtLeast(0)) }
+                                    }
+                                    RibbonToggleIcon(Icons.AutoMirrored.Outlined.FormatIndentIncrease, "Girinti artır", false) {
+                                        updateParagraph(safeIndex) { it.copy(indentLevel = (it.indentLevel + 1).coerceAtMost(4)) }
+                                    }
+                                    RibbonToggleIcon(Icons.Outlined.FormatClear, "Formatı təmizlə", false) {
+                                        updateParagraph(safeIndex) {
+                                            it.copy(
+                                                isBold = false, isItalic = false, isUnderline = false, isStrikethrough = false,
+                                                isSuperscript = false, isSubscript = false, headingLevel = 0,
+                                                textColorHex = null, highlightHex = null, fontSizeSp = null,
+                                                fontFamily = null, indentLevel = 0, runs = emptyList(),
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -667,21 +723,43 @@ fun DocxTextEditorScreen(
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                val today = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
-                                RibbonActionPill(Icons.Outlined.Title, "Başlıq") {
-                                    insertParagraphAfter("Yeni bölmə başlığı", heading = 2, isBold = true)
+                                RibbonActionPill(Icons.Outlined.Functions, "Matris / Düstur", badgePro = !isProActive) {
+                                    onRequestPremiumAction(PremiumFeature.MATH_BUILDER) {
+                                        mathBuilderTargetIdx = null
+                                        showMathBuilder = true
+                                    }
+                                }
+                                RibbonActionPill(Icons.Outlined.GridOn, "Cədvəl", badgePro = !isProActive) {
+                                    onRequestPremiumAction(PremiumFeature.TABLE_INSERT) {
+                                        insertBlockAfter(
+                                            DocParagraph(
+                                                table = DocTable(
+                                                    rows = listOf(
+                                                        listOf("Sütun 1", "Sütun 2", "Sütun 3"),
+                                                        listOf("Dəyər 1", "Dəyər 2", "Dəyər 3"),
+                                                        listOf("Dəyər 4", "Dəyər 5", "Dəyər 6"),
+                                                    )
+                                                )
+                                            )
+                                        )
+                                    }
+                                }
+                                RibbonActionPill(Icons.Outlined.Title, "Simvol") { showSymbolPicker = true }
+                                RibbonActionPill(Icons.Outlined.InsertPageBreak, "Yeni səhifə") {
+                                    insertBlockAfter(DocParagraph(isPageBreak = true))
                                 }
                                 RibbonActionPill(Icons.Outlined.CalendarToday, "Tarix") {
+                                    val today = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
                                     insertParagraphAfter("Tarix: $today")
                                 }
-                                RibbonActionPill(Icons.Outlined.Draw, "İmza & M.Y.") {
-                                    insertParagraphAfter("İmza: ___________________      M.Y.", isBold = true)
+                                RibbonActionPill(Icons.Outlined.HorizontalRule, "Ayırıcı xətt") {
+                                    insertParagraphAfter("──────────────────────────────────")
                                 }
-                                RibbonActionPill(Icons.Outlined.HorizontalRule, "Xətt") {
-                                    insertParagraphAfter("────────────────────────────────────────")
+                                RibbonActionPill(Icons.Outlined.Draw, "İmza bloku") {
+                                    insertParagraphAfter("İmza: ______________________    Tarix: ___/___/2026")
                                 }
-                                RibbonActionPill(Icons.Outlined.CheckBox, "Tapşırıq") {
-                                    insertParagraphAfter("☐ Tapşırıq bəndi")
+                                RibbonActionPill(Icons.Outlined.Article, "Başlıq/Alt yazı") {
+                                    showHeaderFooterDialog = true
                                 }
                             }
 
@@ -689,39 +767,46 @@ fun DocxTextEditorScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Kənarlar:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    PageMargin.entries.forEach { m ->
-                                        RibbonStylePill(m.labelAz, pageMargin == m) { pageMargin = m }
+                                    RibbonStylePill("Səhifəli (A4)", pagedView) { pagedView = true }
+                                    RibbonStylePill("Axıcı (Web)", !pagedView) { pagedView = false }
+                                    VerticalRibbonDivider()
+                                    PageSizePreset.entries.forEach { preset ->
+                                        RibbonStylePill(preset.name, content.pageSize == preset) {
+                                            pushChange(content.copy(pageSize = preset))
+                                        }
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("İnterval:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    listOf(1.15f to "1.15", 1.38f to "1.4", 1.7f to "1.7").forEach { (valF, lbl) ->
-                                        RibbonStylePill(lbl, kotlin.math.abs(lineSpacing - valF) < 0.05f) { lineSpacing = valF }
+                                    VerticalRibbonDivider()
+                                    IconButton(onClick = { zoom = (zoom - 0.1f).coerceAtLeast(0.8f) }) {
+                                        Icon(Icons.Outlined.ZoomOut, contentDescription = "Kiçilt", modifier = Modifier.size(18.dp))
+                                    }
+                                    Text("${(zoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    IconButton(onClick = { zoom = (zoom + 0.1f).coerceAtMost(1.4f) }) {
+                                        Icon(Icons.Outlined.ZoomIn, contentDescription = "Böyüt", modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Vərəq:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    PaperTheme.entries.forEach { theme ->
-                                        RibbonStylePill(theme.labelAz, paperTheme == theme) { paperTheme = theme }
+                                    PaperTheme.entries.forEach { th ->
+                                        RibbonStylePill(th.labelAz, paperTheme == th) { paperTheme = th }
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    RibbonStylePill("BÖYÜK", false) {
-                                        updateParagraph(safeIndex) { it.copy(text = it.text.uppercase()) }
+                                    VerticalRibbonDivider()
+                                    PageMargin.entries.forEach { mg ->
+                                        RibbonStylePill(mg.labelAz, pageMargin == mg) { pageMargin = mg }
                                     }
-                                    RibbonStylePill("kiçik", false) {
-                                        updateParagraph(safeIndex) { it.copy(text = it.text.lowercase()) }
+                                    VerticalRibbonDivider()
+                                    listOf(1.15f, 1.38f, 1.65f, 2.0f).forEach { sp ->
+                                        RibbonStylePill("${sp}×", lineSpacing == sp) { lineSpacing = sp }
                                     }
                                 }
                             }
@@ -735,13 +820,14 @@ fun DocxTextEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val words = content.wordCount()
-                                val readMin = maxOf(1, (words + 180) / 180)
-                                StatMiniPill("$words söz")
-                                StatMiniPill("${content.charCount()} simvol")
-                                StatMiniPill("~$readMin dəq oxu")
                                 RibbonActionPill(Icons.Outlined.FindReplace, "Axtar/Əvəzlə") { showFindDialog = true }
-                                RibbonActionPill(Icons.Outlined.Visibility, "Oxu") { readOnly = true }
+                                RibbonActionPill(Icons.Outlined.Toc, "Mündəricat") { showOutlineSheet = true }
+                                StatMiniPill("${stats.pageCount} səh.")
+                                StatMiniPill("${stats.wordCount} söz")
+                                StatMiniPill("${stats.charCount} simvol")
+                                if (stats.formulaCount > 0) StatMiniPill("${stats.formulaCount} düstur")
+                                if (stats.tableCount > 0) StatMiniPill("${stats.tableCount} cədvəl")
+                                StatMiniPill("~${stats.readingMinutes} dəq")
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -749,194 +835,488 @@ fun DocxTextEditorScreen(
                 }
             }
 
-            // Elevated A4 Paper Canvas floating on Obsidian studio background
+            // Distinct Multi-Page Document Desk Canvas (MS Word / Google Docs Print Layout!)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(paperTheme.deskBg),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                var numCounter = 0
+                val hScroll = rememberScrollState()
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 720.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        .then(if (zoom > 1.02f) Modifier.horizontalScroll(hScroll) else Modifier),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    item {
-                        Surface(
+                    itemsIndexed(pages) { pageIdx, pageItems ->
+                        val pageWidthDp = (360f * zoom).dp
+                        var numCounter = 0
+
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .shadow(6.dp, RoundedCornerShape(8.dp)),
-                            shape = RoundedCornerShape(8.dp),
-                            color = paperTheme.bg,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                .then(if (zoom > 1.02f) Modifier.width(pageWidthDp) else Modifier.fillMaxWidth().widthIn(max = 720.dp)),
                         ) {
-                            Column(
+                            // Subtle page badge above each distinct page sheet
+                            if (pagedView) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Səhifə ${pageIdx + 1} / ${pages.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (paperTheme == PaperTheme.NIGHT) Color(0xFF94A3B8) else Color(0xFF475569),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = content.pageSize.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (paperTheme == PaperTheme.NIGHT) Color(0xFF64748B) else Color(0xFF64748B),
+                                    )
+                                }
+                            }
+
+                            // Crisp Elevated White A4/Letter Sheet with Shadow!
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = pageMargin.dpVal.dp, vertical = 26.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(4.dp)),
+                                shape = RoundedCornerShape(4.dp),
+                                color = paperTheme.bg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (paperTheme == PaperTheme.NIGHT) Color(0xFF2D3C52) else Color(0xFFC5CED9),
+                                ),
                             ) {
-                                // Subtle emerald document top rule like corporate letterhead
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .width(54.dp)
-                                        .height(3.dp)
-                                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-                                )
-                                Spacer(Modifier.height(6.dp))
-
-                                content.paragraphs.forEachIndexed { idx, para ->
-                                    val isFocused = idx == safeIndex && !readOnly
-                                    val prefix = when {
-                                        para.isNumbered && para.text.isNotBlank() -> {
-                                            numCounter++
-                                            "$numCounter. "
-                                        }
-                                        para.isBullet && para.text.isNotBlank() -> {
-                                            numCounter = 0
-                                            "•  "
-                                        }
-                                        else -> {
-                                            numCounter = 0
-                                            ""
-                                        }
-                                    }
-                                    val baseFontSize = when {
-                                        para.headingLevel == 1 -> 22.sp
-                                        para.headingLevel == 2 -> 17.sp
-                                        para.fontSizeSp != null -> para.fontSizeSp.sp
-                                        else -> 14.sp
-                                    }
-                                    val fontFam = when (para.fontFamily) {
-                                        "Serif" -> FontFamily.Serif
-                                        "Mono" -> FontFamily.Monospace
-                                        else -> FontFamily.SansSerif
-                                    }
-                                    val textDec = when {
-                                        para.isUnderline && para.isStrikethrough -> TextDecoration.combine(
-                                            listOf(TextDecoration.Underline, TextDecoration.LineThrough),
-                                        )
-                                        para.isUnderline -> TextDecoration.Underline
-                                        para.isStrikethrough -> TextDecoration.LineThrough
-                                        else -> TextDecoration.None
-                                    }
-                                    val pColor = if (!para.textColorHex.isNullOrBlank() && paperTheme != PaperTheme.NIGHT) {
-                                        parseHexSafe(para.textColorHex, paperTheme.ink)
-                                    } else paperTheme.ink
-                                    val bgHl = para.highlightHex?.let {
-                                        parseHexSafe(it).copy(alpha = if (paperTheme == PaperTheme.NIGHT) 0.35f else 0.85f)
-                                    } ?: Color.Transparent
-                                    val align = when (para.alignment) {
-                                        ParagraphAlignment.CENTER -> TextAlign.Center
-                                        ParagraphAlignment.RIGHT -> TextAlign.End
-                                        ParagraphAlignment.JUSTIFY -> TextAlign.Justify
-                                        ParagraphAlignment.LEFT -> TextAlign.Start
-                                    }
-                                    val style = TextStyle(
-                                        color = pColor,
-                                        fontSize = baseFontSize,
-                                        lineHeight = baseFontSize * lineSpacing,
-                                        fontWeight = if (para.isBold || para.headingLevel > 0) FontWeight.Bold else FontWeight.Normal,
-                                        fontStyle = if (para.isItalic) FontStyle.Italic else FontStyle.Normal,
-                                        fontFamily = fontFam,
-                                        textDecoration = textDec,
-                                        textAlign = align,
-                                    )
-
-                                    Row(
+                                        .fillMaxWidth()
+                                        .padding(horizontal = pageMargin.dpVal.dp, vertical = 20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    // Top accent strip & Header
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(bgHl)
-                                            .then(
-                                                if (isFocused) Modifier.border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                                    RoundedCornerShape(6.dp),
-                                                ) else Modifier,
-                                            )
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        if (prefix.isNotEmpty()) {
-                                            Text(
-                                                text = prefix,
-                                                style = style,
-                                                color = if (para.isNumbered) MaterialTheme.colorScheme.primary else pColor,
-                                            )
-                                        }
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            if (readOnly) {
-                                                Text(
-                                                    text = para.text.ifEmpty { " " },
-                                                    style = style,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                            } else {
-                                                BasicTextField(
-                                                    value = para.text,
-                                                    onValueChange = { newText ->
-                                                        updateParagraph(idx) { it.copy(text = newText) }
+                                            .width(46.dp)
+                                            .height(2.5.dp)
+                                            .background(TealMint, RoundedCornerShape(2.dp)),
+                                    )
+                                    if (content.headerText.isNotBlank()) {
+                                        Text(
+                                            text = content.headerText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = paperTheme.muted,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        HorizontalDivider(color = paperTheme.muted.copy(alpha = 0.22f))
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+
+                                    if (pageItems.isEmpty()) {
+                                        Text(
+                                            text = "Boş səhifə",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = paperTheme.muted.copy(alpha = 0.6f),
+                                            modifier = Modifier.padding(vertical = 24.dp),
+                                        )
+                                    }
+
+                                    pageItems.forEach { entry ->
+                                        val idx = entry.index
+                                        val para = entry.paragraph
+                                        val isFocused = idx == safeIndex && !readOnly
+
+                                        // 1) Math / Matrix Block (2D vector rendering!)
+                                        if (para.mathNode != null) {
+                                            numCounter = 0
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(enabled = !readOnly) {
+                                                        activeIndex = idx
+                                                        onRequestPremiumAction(PremiumFeature.MATH_BUILDER) {
+                                                            mathBuilderTargetIdx = idx
+                                                            showMathBuilder = true
+                                                        }
                                                     },
-                                                    textStyle = style,
-                                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                color = if (isFocused) TealMint.copy(alpha = 0.08f)
+                                                else paperTheme.muted.copy(alpha = 0.06f),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isFocused) TealMint else paperTheme.muted.copy(alpha = 0.20f),
+                                                ),
+                                                shape = RoundedCornerShape(8.dp),
+                                            ) {
+                                                Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .onFocusChanged { if (it.isFocused) activeIndex = idx },
-                                                    decorationBox = { inner ->
-                                                        if (para.text.isEmpty() && idx == 0) {
-                                                            Text(
-                                                                "Sənəd mətnini yazmağa başlayın…",
-                                                                style = style.copy(color = paperTheme.muted.copy(alpha = 0.6f)),
-                                                            )
+                                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                ) {
+                                                    MathFormulaView(
+                                                        node = para.mathNode,
+                                                        inkColor = paperTheme.ink,
+                                                        fontSize = 16.sp,
+                                                        modifier = Modifier.align(Alignment.Center),
+                                                    )
+                                                    if (isFocused && content.paragraphs.size > 1) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                val updated = content.paragraphs.toMutableList()
+                                                                updated.removeAt(idx)
+                                                                pushChange(content.copy(paragraphs = updated))
+                                                                activeIndex = (idx - 1).coerceAtLeast(0)
+                                                            },
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .size(28.dp),
+                                                        ) {
+                                                            Icon(Icons.Outlined.DeleteOutline, "Düsturu sil", tint = paperTheme.muted, modifier = Modifier.size(16.dp))
                                                         }
-                                                        inner()
-                                                    },
-                                                )
+                                                    }
+                                                }
+                                            }
+                                            return@forEach
+                                        }
+
+                                        // 2) Real Interactive Table Block
+                                        if (para.table != null) {
+                                            numCounter = 0
+                                            EditableDocTableBlock(
+                                                table = para.table,
+                                                paperTheme = paperTheme,
+                                                readOnly = readOnly,
+                                                isFocused = isFocused,
+                                                onFocus = { activeIndex = idx },
+                                                onUpdate = { updatedTbl ->
+                                                    updateParagraph(idx) { it.copy(table = updatedTbl) }
+                                                },
+                                                onDelete = if (content.paragraphs.size > 1) {
+                                                    {
+                                                        val updated = content.paragraphs.toMutableList()
+                                                        updated.removeAt(idx)
+                                                        pushChange(content.copy(paragraphs = updated))
+                                                        activeIndex = (idx - 1).coerceAtLeast(0)
+                                                    }
+                                                } else null,
+                                            )
+                                            return@forEach
+                                        }
+
+                                        // 3) Text Paragraph (with real inline DocRun styling + Noto fonts!)
+                                        val prefix = when {
+                                            para.isNumbered && para.effectiveText().isNotBlank() -> {
+                                                numCounter++
+                                                "$numCounter. "
+                                            }
+                                            para.isBullet && para.effectiveText().isNotBlank() -> {
+                                                numCounter = 0
+                                                "•  "
+                                            }
+                                            else -> {
+                                                numCounter = 0
+                                                ""
                                             }
                                         }
-                                        if (isFocused && content.paragraphs.size > 1) {
-                                            IconButton(
-                                                onClick = {
-                                                    val updated = content.paragraphs.toMutableList()
-                                                    updated.removeAt(idx)
-                                                    pushChange(DocxContent(updated))
-                                                    activeIndex = (idx - 1).coerceAtLeast(0)
-                                                },
-                                                modifier = Modifier.size(32.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.DeleteOutline,
-                                                    contentDescription = "Abzası sil",
-                                                    tint = paperTheme.muted,
-                                                    modifier = Modifier.size(16.dp),
+
+                                        val baseFontSize = when {
+                                            para.headingLevel == 1 -> 20.sp
+                                            para.headingLevel == 2 -> 16.sp
+                                            para.headingLevel == 3 -> 14.sp
+                                            para.fontSizeSp != null -> para.fontSizeSp.sp
+                                            else -> 13.5.sp
+                                        }
+                                        val fontFam = resolveDocFontFamily(para.fontFamily)
+                                        val textDec = when {
+                                            para.isUnderline && para.isStrikethrough -> TextDecoration.combine(
+                                                listOf(TextDecoration.Underline, TextDecoration.LineThrough),
+                                            )
+                                            para.isUnderline -> TextDecoration.Underline
+                                            para.isStrikethrough -> TextDecoration.LineThrough
+                                            else -> TextDecoration.None
+                                        }
+                                        val pColor = if (!para.textColorHex.isNullOrBlank() && paperTheme != PaperTheme.NIGHT) {
+                                            parseHexSafe(para.textColorHex, paperTheme.ink)
+                                        } else paperTheme.ink
+                                        val bgHl = para.highlightHex?.let {
+                                            parseHexSafe(it).copy(alpha = if (paperTheme == PaperTheme.NIGHT) 0.35f else 0.85f)
+                                        } ?: Color.Transparent
+                                        val align = when (para.alignment) {
+                                            ParagraphAlignment.CENTER -> TextAlign.Center
+                                            ParagraphAlignment.RIGHT -> TextAlign.End
+                                            ParagraphAlignment.JUSTIFY -> TextAlign.Justify
+                                            ParagraphAlignment.LEFT -> TextAlign.Start
+                                        }
+                                        val shift = when {
+                                            para.isSuperscript -> BaselineShift.Superscript
+                                            para.isSubscript -> BaselineShift.Subscript
+                                            else -> BaselineShift.None
+                                        }
+                                        val style = TextStyle(
+                                            color = pColor,
+                                            fontSize = if (para.isSuperscript || para.isSubscript) baseFontSize * 0.76f else baseFontSize,
+                                            lineHeight = baseFontSize * lineSpacing,
+                                            fontWeight = if (para.isBold || para.headingLevel > 0) FontWeight.Bold else FontWeight.Normal,
+                                            fontStyle = if (para.isItalic) FontStyle.Italic else FontStyle.Normal,
+                                            fontFamily = fontFam,
+                                            textDecoration = textDec,
+                                            textAlign = align,
+                                            baselineShift = shift,
+                                        )
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = (para.indentLevel * 16).dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(bgHl)
+                                                .then(
+                                                    if (isFocused) Modifier.border(
+                                                        1.dp,
+                                                        TealMint.copy(alpha = 0.55f),
+                                                        RoundedCornerShape(4.dp),
+                                                    ) else Modifier,
                                                 )
+                                                .padding(horizontal = 3.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            if (prefix.isNotEmpty()) {
+                                                Text(
+                                                    text = prefix,
+                                                    style = style,
+                                                    color = if (para.isNumbered) TealMint else pColor,
+                                                )
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (readOnly || (para.runs.isNotEmpty() && !isFocused)) {
+                                                    val annotated = remember(para, paperTheme) {
+                                                        buildRichAnnotatedString(para, paperTheme)
+                                                    }
+                                                    Text(
+                                                        text = if (annotated.isEmpty()) AnnotatedString(" ") else annotated,
+                                                        style = style,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable(enabled = !readOnly) { activeIndex = idx },
+                                                    )
+                                                } else {
+                                                    BasicTextField(
+                                                        value = para.text,
+                                                        onValueChange = { newText ->
+                                                            updateParagraph(idx) { it.copy(text = newText, runs = emptyList()) }
+                                                        },
+                                                        textStyle = style,
+                                                        cursorBrush = SolidColor(TealMint),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .onFocusChanged { if (it.isFocused) activeIndex = idx },
+                                                        decorationBox = { inner ->
+                                                            if (para.text.isEmpty() && idx == 0) {
+                                                                Text(
+                                                                    "Sənəd mətnini yazmağa başlayın…",
+                                                                    style = style.copy(color = paperTheme.muted.copy(alpha = 0.6f)),
+                                                                )
+                                                            }
+                                                            inner()
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            if (isFocused && content.paragraphs.size > 1) {
+                                                IconButton(
+                                                    onClick = {
+                                                        val updated = content.paragraphs.toMutableList()
+                                                        updated.removeAt(idx)
+                                                        pushChange(content.copy(paragraphs = updated))
+                                                        activeIndex = (idx - 1).coerceAtLeast(0)
+                                                    },
+                                                    modifier = Modifier.size(28.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.DeleteOutline,
+                                                        contentDescription = "Abzası sil",
+                                                        tint = paperTheme.muted,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
+
+                                    Spacer(Modifier.height(if (pagedView) 48.dp else 96.dp))
+
+                                    // Footer line inside each distinct page
+                                    HorizontalDivider(color = paperTheme.muted.copy(alpha = 0.22f))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = content.footerText.ifBlank { displayName },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = paperTheme.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = "Səhifə ${pageIdx + 1}/${pages.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = paperTheme.muted,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.height(120.dp))
                             }
                         }
                     }
+                    item { Spacer(Modifier.height(64.dp)) }
                 }
             }
         }
     }
 
+    if (showMathBuilder) {
+        val editingIdx = mathBuilderTargetIdx
+        MathFormulaBuilderSheet(
+            initialNode = editingIdx?.let { content.paragraphs.getOrNull(it)?.mathNode },
+            onDismiss = { showMathBuilder = false },
+            onInsert = { node, raw ->
+                if (editingIdx != null && editingIdx in content.paragraphs.indices) {
+                    updateParagraph(editingIdx) {
+                        it.copy(text = raw, mathNode = node, mathRaw = raw, fontFamily = "Math")
+                    }
+                } else {
+                    insertBlockAfter(
+                        DocParagraph(
+                            text = raw,
+                            mathNode = node,
+                            mathRaw = raw,
+                            alignment = ParagraphAlignment.CENTER,
+                            fontFamily = "Math",
+                        )
+                    )
+                }
+            },
+        )
+    }
+
+    if (showSymbolPicker) {
+        SymbolPickerSheet(
+            onDismiss = { showSymbolPicker = false },
+            onPick = ::insertSymbol,
+        )
+    }
+
     if (showFindDialog) {
         FindReplaceDialog(
+            content = content,
             onDismiss = { showFindDialog = false },
             onReplaceAll = { find, replace ->
                 if (find.isNotEmpty()) {
-                    val updated = content.paragraphs.map { it.copy(text = it.text.replace(find, replace)) }
-                    pushChange(DocxContent(updated))
+                    val updated = content.paragraphs.map { p ->
+                        if (p.table != null) {
+                            p.copy(table = p.table.copy(rows = p.table.rows.map { r -> r.map { it.replace(find, replace) } }))
+                        } else if (!p.isSpecialBlock) {
+                            p.copy(text = p.text.replace(find, replace), runs = emptyList())
+                        } else p
+                    }
+                    pushChange(content.copy(paragraphs = updated))
                 }
                 showFindDialog = false
             },
+        )
+    }
+
+    if (showOutlineSheet) {
+        val headings = content.paragraphs.mapIndexedNotNull { idx, p ->
+            if (p.headingLevel > 0 && p.effectiveText().isNotBlank()) idx to p else null
+        }
+        ModalBottomSheet(onDismissRequest = { showOutlineSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Sənəd mündəricatı", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "${stats.pageCount} səhifə • ${stats.wordCount} söz • ${stats.formulaCount} düstur • ${stats.tableCount} cədvəl",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider()
+                if (headings.isEmpty()) {
+                    Text(
+                        "Başlıq tapılmadı. Abzası H1/H2/H3 kimi işarələdikdə burada görünəcək.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    headings.forEach { (idx, hp) ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    activeIndex = idx
+                                    val targetPage = pages.indexOfFirst { pg -> pg.any { it.index == idx } }.coerceAtLeast(0)
+                                    scope.launch { listState.animateScrollToItem(targetPage) }
+                                    showOutlineSheet = false
+                                },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = hp.effectiveText(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (hp.headingLevel == 1) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(
+                                    start = (12 + (hp.headingLevel - 1) * 14).dp,
+                                    end = 12.dp,
+                                    top = 10.dp,
+                                    bottom = 10.dp,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    if (showHeaderFooterDialog) {
+        var hdr by remember(content.headerText) { mutableStateOf(content.headerText) }
+        var ftr by remember(content.footerText) { mutableStateOf(content.footerText) }
+        AlertDialog(
+            onDismissRequest = { showHeaderFooterDialog = false },
+            title = { Text("Səhifə başlığı və alt yazı") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = hdr, onValueChange = { hdr = it }, label = { Text("Üst başlıq (Header)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ftr, onValueChange = { ftr = it }, label = { Text("Alt yazı (Footer)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    pushChange(content.copy(headerText = hdr.trim(), footerText = ftr.trim()))
+                    showHeaderFooterDialog = false
+                }) { Text("Tətbiq et") }
+            },
+            dismissButton = { TextButton(onClick = { showHeaderFooterDialog = false }) { Text("Ləğv et") } },
         )
     }
 
@@ -962,6 +1342,143 @@ fun DocxTextEditorScreen(
     }
 }
 
+private fun buildRichAnnotatedString(para: DocParagraph, paperTheme: PaperTheme): AnnotatedString {
+    if (para.runs.isEmpty()) return AnnotatedString(para.text)
+    return buildAnnotatedString {
+        para.runs.forEach { run ->
+            val start = length
+            append(run.text)
+            val color = if (!run.textColorHex.isNullOrBlank() && paperTheme != PaperTheme.NIGHT) {
+                parseHexSafe(run.textColorHex, paperTheme.ink)
+            } else paperTheme.ink
+            val bg = run.highlightHex?.let {
+                parseHexSafe(it).copy(alpha = if (paperTheme == PaperTheme.NIGHT) 0.35f else 0.85f)
+            } ?: Color.Unspecified
+            val dec = when {
+                run.isUnderline && run.isStrikethrough -> TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+                run.isUnderline -> TextDecoration.Underline
+                run.isStrikethrough -> TextDecoration.LineThrough
+                else -> TextDecoration.None
+            }
+            val size = when {
+                run.isSuperscript || run.isSubscript -> ((run.fontSizeSp ?: 13) * 0.76f).sp
+                run.fontSizeSp != null -> run.fontSizeSp.sp
+                else -> androidx.compose.ui.unit.TextUnit.Unspecified
+            }
+            addStyle(
+                SpanStyle(
+                    color = color,
+                    background = bg,
+                    fontSize = size,
+                    fontWeight = if (run.isBold || para.headingLevel > 0) FontWeight.Bold else FontWeight.Normal,
+                    fontStyle = if (run.isItalic) FontStyle.Italic else FontStyle.Normal,
+                    fontFamily = resolveDocFontFamily(run.fontFamily ?: para.fontFamily),
+                    textDecoration = dec,
+                    baselineShift = when {
+                        run.isSuperscript -> BaselineShift.Superscript
+                        run.isSubscript -> BaselineShift.Subscript
+                        else -> BaselineShift.None
+                    },
+                ),
+                start,
+                length,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditableDocTableBlock(
+    table: DocTable,
+    paperTheme: PaperTheme,
+    readOnly: Boolean,
+    isFocused: Boolean,
+    onFocus: () -> Unit,
+    onUpdate: (DocTable) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val hdrBg = parseHexSafe(table.headerColorHex, NavyBrand)
+    val borderCol = if (paperTheme == PaperTheme.NIGHT) Color(0xFF334155) else Color(0xFFCBD5E1)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .border(if (isFocused) 1.5.dp else 1.dp, if (isFocused) TealMint else borderCol, RoundedCornerShape(6.dp)),
+    ) {
+        val colCount = table.colCount.coerceAtLeast(1)
+        table.rows.forEachIndexed { rIdx, row ->
+            val isHdr = rIdx == 0 && table.hasHeaderRow
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        when {
+                            isHdr -> hdrBg
+                            rIdx % 2 == 0 -> paperTheme.muted.copy(alpha = 0.06f)
+                            else -> Color.Transparent
+                        }
+                    ),
+            ) {
+                for (cIdx in 0 until colCount) {
+                    val cellText = row.getOrNull(cIdx).orEmpty()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(0.5.dp, borderCol.copy(alpha = if (isHdr) 0.35f else 0.9f))
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                    ) {
+                        if (readOnly) {
+                            Text(
+                                text = cellText.ifEmpty { " " },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isHdr) Color.White else paperTheme.ink,
+                                fontWeight = if (isHdr) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        } else {
+                            BasicTextField(
+                                value = cellText,
+                                onValueChange = { nv -> onUpdate(table.withCell(rIdx, cIdx, nv)) },
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    color = if (isHdr) Color.White else paperTheme.ink,
+                                    fontWeight = if (isHdr) FontWeight.Bold else FontWeight.Normal,
+                                ),
+                                cursorBrush = SolidColor(TealMint),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { if (it.isFocused) onFocus() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (isFocused && !readOnly) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { onUpdate(table.withAddedRow()) }) {
+                    Text("+ Sətir", style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton(onClick = { onUpdate(table.withAddedColumn()) }) {
+                    Text("+ Sütun", style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.weight(1f))
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, "Cədvəli sil", tint = paperTheme.muted, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RibbonSelectChip(label: String, onClick: () -> Unit, minWidth: androidx.compose.ui.unit.Dp) {
     Surface(
@@ -975,12 +1492,12 @@ private fun RibbonSelectChip(label: String, onClick: () -> Unit, minWidth: andro
         shape = RoundedCornerShape(8.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
             Text("▾", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -993,16 +1510,18 @@ private fun RibbonStylePill(label: String, active: Boolean, onClick: () -> Unit)
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        color = if (active) TealMint.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (active) TealMint else MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(8.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            color = if (active) NavyBrand else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
         )
     }
 }
@@ -1014,25 +1533,27 @@ private fun RibbonToggleIcon(icon: ImageVector, label: String, active: Boolean, 
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        color = if (active) TealMint.copy(alpha = 0.18f) else Color.Transparent,
         shape = RoundedCornerShape(8.dp),
     ) {
-        Box(
-            modifier = Modifier.padding(9.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
+                tint = if (active) TealMint else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp),
             )
         }
     }
 }
 
 @Composable
-private fun RibbonActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RibbonActionPill(
+    icon: ImageVector,
+    label: String,
+    badgePro: Boolean = false,
+    onClick: () -> Unit,
+) {
     Surface(
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -1043,12 +1564,15 @@ private fun RibbonActionPill(icon: ImageVector, label: String, onClick: () -> Un
         shape = RoundedCornerShape(10.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+            Icon(icon, contentDescription = label, modifier = Modifier.size(15.dp), tint = TealMint)
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            if (badgePro) {
+                Icon(Icons.Outlined.WorkspacePremium, null, modifier = Modifier.size(13.dp), tint = GoldAccent)
+            }
         }
     }
 }
@@ -1056,15 +1580,16 @@ private fun RibbonActionPill(icon: ImageVector, label: String, onClick: () -> Un
 @Composable
 private fun StatMiniPill(text: String) {
     Surface(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        color = TealMint.copy(alpha = 0.14f),
         shape = RoundedCornerShape(8.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelSmall,
+            color = NavyBrand,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
         )
     }
 }
@@ -1073,26 +1598,44 @@ private fun StatMiniPill(text: String) {
 private fun VerticalRibbonDivider() {
     Box(
         modifier = Modifier
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 3.dp)
             .width(1.dp)
-            .height(22.dp)
+            .height(20.dp)
             .background(MaterialTheme.colorScheme.outlineVariant),
     )
 }
 
 @Composable
 private fun FindReplaceDialog(
+    content: DocxContent,
     onDismiss: () -> Unit,
     onReplaceAll: (String, String) -> Unit,
 ) {
     var find by remember { mutableStateOf("") }
     var replace by remember { mutableStateOf("") }
+    val matchCount = remember(find, content) {
+        if (find.isEmpty()) 0
+        else content.paragraphs.sumOf { p ->
+            val t = p.effectiveText()
+            var c = 0
+            var i = t.indexOf(find)
+            while (i >= 0) { c++; i = t.indexOf(find, i + find.length) }
+            c
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Axtar və əvəzlə") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = find, onValueChange = { find = it }, label = { Text("Axtarılan söz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (find.isNotEmpty()) {
+                    Text(
+                        text = "$matchCount nəticə tapıldı",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (matchCount > 0) TealMint else MaterialTheme.colorScheme.error,
+                    )
+                }
                 OutlinedTextField(value = replace, onValueChange = { replace = it }, label = { Text("Əvəz ediləcək mətn") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },

@@ -8,13 +8,18 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.example.core.docengine.CsvEngine
 import com.example.core.docengine.DocParagraph
+import com.example.core.docengine.DocRun
+import com.example.core.docengine.DocTable
 import com.example.core.docengine.DocxContent
 import com.example.core.docengine.DocxEngine
+import com.example.core.docengine.MathNode
 import com.example.core.docengine.OfficeFormatParsers
 import com.example.core.docengine.ParagraphAlignment
 import com.example.core.docengine.PdfCryptoEngine
 import com.example.core.docengine.PdfExportEngine
 import com.example.core.docengine.PdfRenderHelper
+import com.example.core.docengine.PdfTextEdit
+import com.example.core.docengine.PdfTextEditEngine
 import com.example.core.docengine.PdfToolkitEngine
 import com.example.core.docengine.PptxContent
 import com.example.core.docengine.PptxEngine
@@ -104,6 +109,156 @@ class DocumentRepository(
                         createdAt = now - 3600_000L * 2,
                         updatedAt = now - 3600_000L * 2,
                         lastOpenedAt = now - 600_000L,
+                    )
+                )
+            }
+
+            // 1b. Starter Math & Matrix Showcase DOCX (2 pages, OMML matrices, fractions, integrals, tables, rich runs)
+            runCatching {
+                val mathContent = DocxContent(
+                    headerText = "QuadDoc • Riyazi Sənəd Nümunəsi",
+                    footerText = "Xətti Cəbr və Matris Analizi",
+                    paragraphs = listOf(
+                        DocParagraph(text = "Matrislər və Xətti Cəbr Nümunəsi", headingLevel = 1, alignment = ParagraphAlignment.CENTER),
+                        DocParagraph(
+                            text = "Bu sənəd QuadDoc-un OMML matris, kəsr, kök, inteqral, cədvəl və çoxsəhifəli A4 dəstəyini yoxlamaq üçündür.",
+                            alignment = ParagraphAlignment.CENTER,
+                            isItalic = true,
+                            textColorHex = "475569",
+                        ),
+                        DocParagraph(text = "1. 2×2 və 3×3 Matrislər", headingLevel = 2),
+                        DocParagraph(
+                            text = "Aşağıdakı nümunədə ",
+                            runs = listOf(
+                                DocRun("Verilmiş ", isBold = false),
+                                DocRun("A", isBold = true, isItalic = true, textColorHex = "0F2B46"),
+                                DocRun(" matrisi və onun ", isBold = false),
+                                DocRun("tərs matrisi A⁻¹", isBold = true, textColorHex = "00A47B"),
+                                DocRun(" üçün ", isBold = false),
+                                DocRun("det(A) ≠ 0", isBold = true, fontFamily = "Math"),
+                                DocRun(" şərti ödənilməlidir.", isBold = false),
+                            ),
+                        ),
+                        DocParagraph(
+                            mathNode = MathNode.Seq(
+                                listOf(
+                                    MathNode.Text("A = "),
+                                    MathNode.Matrix(
+                                        rows = listOf(
+                                            listOf(MathNode.Text("2"), MathNode.Text("-1")),
+                                            listOf(MathNode.Text("5"), MathNode.Text("3")),
+                                        ),
+                                        openDelim = "[",
+                                        closeDelim = "]",
+                                    ),
+                                    MathNode.Text("   ,   det(A) = "),
+                                    MathNode.Matrix(
+                                        rows = listOf(
+                                            listOf(MathNode.Text("2"), MathNode.Text("-1")),
+                                            listOf(MathNode.Text("5"), MathNode.Text("3")),
+                                        ),
+                                        openDelim = "|",
+                                        closeDelim = "|",
+                                    ),
+                                    MathNode.Text(" = 6 − (−5) = 11"),
+                                )
+                            ),
+                            alignment = ParagraphAlignment.CENTER,
+                            fontFamily = "Math",
+                        ),
+                        DocParagraph(
+                            mathNode = MathNode.Seq(
+                                listOf(
+                                    MathNode.Text("B = "),
+                                    MathNode.Matrix(
+                                        rows = listOf(
+                                            listOf(MathNode.Text("1"), MathNode.Text("0"), MathNode.Text("2")),
+                                            listOf(MathNode.Text("-1"), MathNode.Text("3"), MathNode.Text("1")),
+                                            listOf(MathNode.Text("4"), MathNode.Text("2"), MathNode.Text("5")),
+                                        ),
+                                        openDelim = "(",
+                                        closeDelim = ")",
+                                    ),
+                                )
+                            ),
+                            alignment = ParagraphAlignment.CENTER,
+                            fontFamily = "Math",
+                        ),
+                        DocParagraph(text = "2. Kəsrlər, Köklər və İnteqrallar", headingLevel = 2),
+                        DocParagraph(
+                            mathNode = MathNode.Seq(
+                                listOf(
+                                    MathNode.Sub(MathNode.Text("x"), MathNode.Text("1,2")),
+                                    MathNode.Text(" = "),
+                                    MathNode.Fraction(
+                                        numerator = MathNode.Seq(
+                                            listOf(
+                                                MathNode.Text("−b ± "),
+                                                MathNode.Radical(
+                                                    MathNode.Seq(
+                                                        listOf(
+                                                            MathNode.Super(MathNode.Text("b"), MathNode.Text("2")),
+                                                            MathNode.Text(" − 4ac"),
+                                                        )
+                                                    )
+                                                ),
+                                            )
+                                        ),
+                                        denominator = MathNode.Text("2a"),
+                                    ),
+                                )
+                            ),
+                            alignment = ParagraphAlignment.CENTER,
+                            fontFamily = "Math",
+                        ),
+                        DocParagraph(
+                            mathNode = MathNode.Seq(
+                                listOf(
+                                    MathNode.Nary("∑", MathNode.Text("i=1"), MathNode.Text("n"), MathNode.Super(MathNode.Text("i"), MathNode.Text("2"))),
+                                    MathNode.Text(" = "),
+                                    MathNode.Fraction(MathNode.Text("n(n + 1)(2n + 1)"), MathNode.Text("6")),
+                                    MathNode.Text("     ;     "),
+                                    MathNode.Nary("∫", MathNode.Text("0"), MathNode.Text("1"), MathNode.Text("x² dx = 1/3")),
+                                )
+                            ),
+                            alignment = ParagraphAlignment.CENTER,
+                            fontFamily = "Math",
+                        ),
+                        DocParagraph(isPageBreak = true),
+                        DocParagraph(text = "3. Səhifə 2 — Cədvəl və Simvol Uyğunluğu", headingLevel = 2),
+                        DocParagraph(text = "Aşağıdakı cədvəli birbaşa redaktə edə, sətir və sütun əlavə edə bilərsiniz:"),
+                        DocParagraph(
+                            table = DocTable(
+                                rows = listOf(
+                                    listOf("Matris", "Ölçü", "Determinant", "Xassə"),
+                                    listOf("A", "2×2", "11", "Tərsi var (A⁻¹)"),
+                                    listOf("I", "3×3", "1", "Vahid matris"),
+                                    listOf("O", "n×n", "0", "Sıfır matris"),
+                                ),
+                                headerColorHex = "0F2B46",
+                            )
+                        ),
+                        DocParagraph(text = "Azərbaycan hərfləri: Ə ə, Ğ ğ, Ş ş, Ç ç, I ı, İ i, Ö ö, Ü ü • Valyuta: ₼ € $ £"),
+                        DocParagraph(text = "Riyazi simvollar: ∀x ∈ ℝ, ∃y ≥ 0 ⇒ x² + y² ≠ ∞ ∧ √(x² + y²) ≈ |x| + |y|"),
+                    ),
+                )
+                val mathFile = uniqueFile("Matrisler_ve_Xetti_Cebr", "docx")
+                DocxEngine.write(mathFile, mathContent)
+                dao.insert(
+                    DocumentEntity(
+                        title = "Matrislər və Xətti Cəbr",
+                        fileName = mathFile.name,
+                        extension = "docx",
+                        localPath = mathFile.absolutePath,
+                        sizeBytes = mathFile.length(),
+                        folderName = "Şəxsi",
+                        tagsCsv = "Rəsmi",
+                        isFavorite = true,
+                        pageOrItemCount = 2,
+                        previewSnippet = "2×2, 3×3 matrislər, det(A), kəsr, kök, Σ, ∫ və 2 səhifə",
+                        createdAt = now - 1800_000L,
+                        updatedAt = now - 1800_000L,
+                        lastOpenedAt = now - 120_000L,
                     )
                 )
             }
@@ -464,7 +619,7 @@ class DocumentRepository(
                 extension = if (saveAsDocx) "docx" else entity.extension,
                 localPath = file.absolutePath,
                 sizeBytes = file.length(),
-                pageOrItemCount = (content.wordCount() / 220).coerceAtLeast(1),
+                pageOrItemCount = content.stats().pageCount,
                 previewSnippet = snippet.ifBlank { "${content.wordCount()} söz" },
                 updatedAt = now,
                 lastOpenedAt = now,
@@ -657,6 +812,47 @@ class DocumentRepository(
             if (!ok) return@withContext null
             insertPdfEntity(outFile, "${sourceDoc.title} (Su nişanlı)", sourceDoc.folderName, "Su nişanı: ${config.text}", true)
         }
+
+    suspend fun applyPdfTextEdits(
+        sourceDoc: DocumentEntity,
+        effectiveSourceFile: File,
+        edits: List<PdfTextEdit>,
+    ): DocumentEntity? = withContext(Dispatchers.IO) {
+        if (edits.isEmpty() || !effectiveSourceFile.exists()) return@withContext null
+        val outFile = uniqueFile("${sourceDoc.title}_redakte", "pdf")
+        val ok = PdfTextEditEngine.applyTextEdits(context, effectiveSourceFile, outFile, edits)
+        if (!ok) return@withContext null
+        insertPdfEntity(
+            outFile,
+            "${sourceDoc.title} (Redaktəli)",
+            sourceDoc.folderName,
+            "${edits.size} mətn dəyişikliyi saxlanıldı",
+            true,
+        )
+    }
+
+    suspend fun rotatePdfPage(
+        sourceDoc: DocumentEntity,
+        effectiveSourceFile: File,
+        pageIndex: Int,
+        deltaDegrees: Int,
+    ): DocumentEntity? = withContext(Dispatchers.IO) {
+        val outFile = uniqueFile("${sourceDoc.title}_cevrilmis", "pdf")
+        val ok = PdfTextEditEngine.rotatePage(context, effectiveSourceFile, outFile, pageIndex, deltaDegrees)
+        if (!ok) return@withContext null
+        insertPdfEntity(outFile, "${sourceDoc.title} (Çevrilmiş)", sourceDoc.folderName, "Səhifə ${pageIndex + 1} çevrildi", true)
+    }
+
+    suspend fun deletePdfPage(
+        sourceDoc: DocumentEntity,
+        effectiveSourceFile: File,
+        pageIndex: Int,
+    ): DocumentEntity? = withContext(Dispatchers.IO) {
+        val outFile = uniqueFile("${sourceDoc.title}_yenis", "pdf")
+        val ok = PdfTextEditEngine.deletePage(context, effectiveSourceFile, outFile, pageIndex)
+        if (!ok) return@withContext null
+        insertPdfEntity(outFile, "${sourceDoc.title} (Yenilənmiş)", sourceDoc.folderName, "Səhifə ${pageIndex + 1} silindi", true)
+    }
 
     // ==================== AES-256 LOCAL ENCRYPTION ====================
 

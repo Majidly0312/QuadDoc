@@ -83,6 +83,7 @@ import com.example.ui.editors.SpreadsheetEditorScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProUpgradeSheet
+import com.example.ui.screens.RewardedAdUnlockDialog
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignatureAndStampSheet
 import com.example.ui.screens.SplashAdOverlay
@@ -218,6 +219,8 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                     doc = editor.doc,
                     content = editor.content,
                     isDirty = editor.isDirty,
+                    isProActive = uiState.prefs.isProPreview,
+                    onRequestPremiumAction = viewModel::requestPremiumAction,
                     onContentChange = viewModel::updateTextContent,
                     onSave = { viewModel.saveActiveDocument() },
                     onConvertPdf = { viewModel.convertActiveOrDocToPdf(editor.doc, openAfter = true) },
@@ -319,6 +322,17 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                     doc = editor.doc,
                     effectiveFilePath = effectivePath,
                     isEncrypted = editor.doc.isEncrypted,
+                    isProActive = uiState.prefs.isProPreview,
+                    onRequestPremiumAction = viewModel::requestPremiumAction,
+                    onApplyTextEdits = { edits ->
+                        viewModel.applyPdfTextEdits(editor.doc, File(effectivePath), edits)
+                    },
+                    onRotatePage = { pageIdx, deg ->
+                        viewModel.rotatePdfPage(editor.doc, File(effectivePath), pageIdx, deg)
+                    },
+                    onDeletePage = { pageIdx ->
+                        viewModel.deletePdfPage(editor.doc, File(effectivePath), pageIdx)
+                    },
                     onSaveNotes = { notes -> viewModel.savePdfNotes(editor.doc.id, notes) },
                     onOpenSignStamp = { totalPages ->
                         pdfSignTotalPages = totalPages
@@ -770,6 +784,18 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
             onDismiss = { viewModel.setShowProSheet(false) },
             onToggleProPreview = viewModel::setProPreview,
             onToggleAdEvenIfPro = viewModel::setShowAdEvenIfPro,
+        )
+    }
+
+    uiState.pendingRewardedFeature?.let { feature ->
+        RewardedAdUnlockDialog(
+            feature = feature,
+            onWatchAdComplete = viewModel::grantRewardedUnlockAndProceed,
+            onUpgradePro = {
+                viewModel.dismissRewardedDialog()
+                viewModel.setShowProSheet(true)
+            },
+            onDismiss = viewModel::dismissRewardedDialog,
         )
     }
 }

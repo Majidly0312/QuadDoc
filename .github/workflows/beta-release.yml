@@ -63,10 +63,10 @@ jobs:
         shell: bash
         run: |
           # Base beta track — update here when bumping to 0.3.0-beta, 1.0.0, etc.
-          BASE_VERSION="0.2.0-beta"
+          BASE_VERSION="0.3.0-beta"
           RUN_NUM="${{ github.run_number }}"
           VERSION_NAME="${BASE_VERSION}.${RUN_NUM}"
-          VERSION_CODE="$((RUN_NUM + 1))"
+          VERSION_CODE="$((RUN_NUM + 2))"
           TAG_NAME="v${VERSION_NAME}"
           SHORT_SHA="$(git rev-parse --short HEAD)"
           COMMIT_MSG="$(git log -1 --pretty=%s)"
@@ -104,6 +104,9 @@ jobs:
 
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
+
+      - name: Run automated unit & Robolectric tests (Release Gate)
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build Beta APK
         run: |
