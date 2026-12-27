@@ -531,8 +531,9 @@ class DocumentRepository(
         entity.copy(id = id)
     }
 
-    suspend fun importFromUri(uri: Uri): DocumentEntity? = withContext(Dispatchers.IO) {
+    suspend fun importFromUri(uri: Uri, onProgress: ((String) -> Unit)? = null): DocumentEntity? = withContext(Dispatchers.IO) {
         try {
+            onProgress?.invoke("Fayl məlumatları oxunur…")
             val resolver = context.contentResolver
             var displayName = "Import_edilen_sened"
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -554,15 +555,21 @@ class DocumentRepository(
 
             val baseTitle = displayName.substringBeforeLast('.').ifBlank { displayName }
             val dest = uniqueFile(baseTitle, format.ext)
-            resolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            onProgress?.invoke("Fayl cihaza köçürülür…")
+            val copied = resolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { output -> copyBounded(input, output, MAX_IMPORT_BYTES) }
             } ?: return@withContext null
+            if (!copied) {
+                runCatching { dest.delete() }
+                return@withContext null
+            }
 
             if (dest.length() == 0L) {
                 runCatching { dest.delete() }
                 return@withContext null
             }
 
+            onProgress?.invoke("Fayl yoxlanılır…")
             val pages = if (format == DocFormat.PDF) PdfRenderHelper.pageCount(dest).coerceAtLeast(1) else 1
             val now = System.currentTimeMillis()
             val entity = DocumentEntity(
@@ -585,17 +592,21 @@ class DocumentRepository(
         }
     }
 
-    suspend fun loadDocxOrTxt(entity: DocumentEntity): DocxContent = withContext(Dispatchers.IO) {
+    suspend fun loadDocxOrTxt(
+        entity: DocumentEntity,
+        onProgress: ((String) -> Unit)? = null,
+    ): DocxContent = withContext(Dispatchers.IO) {
         try {
             val file = File(entity.localPath)
             if (!file.exists()) return@withContext DocxContent(listOf(DocParagraph(text = "Fayl cihazda tapılmadı.")))
+            onProgress?.invoke("Fayl oxunur…")
             when (DocFormat.fromExtension(entity.extension)) {
-                DocFormat.TXT -> TxtEngine.read(file)
+                DocFormat.TXT -> TxtEngine.read(file, onProgress)
                 DocFormat.MD -> OfficeFormatParsers.readMarkdown(file)
                 DocFormat.RTF -> OfficeFormatParsers.readRtf(file)
                 DocFormat.ODT -> OfficeFormatParsers.readOdt(file)
                 DocFormat.DOC -> OfficeFormatParsers.readLegacyBinaryAsDocx(file, "DOC")
-                else -> DocxEngine.read(file)
+                else -> DocxEngine.read(file, onProgress)
             }
         } catch (_: Throwable) {
             DocxContent(listOf(DocParagraph(text = "Sənədi oxumaq mümkün olmadı.")))
@@ -628,15 +639,19 @@ class DocumentRepository(
             updated
         }
 
-    suspend fun loadSpreadsheet(entity: DocumentEntity): SpreadsheetData = withContext(Dispatchers.IO) {
+    suspend fun loadSpreadsheet(
+        entity: DocumentEntity,
+        onProgress: ((String) -> Unit)? = null,
+    ): SpreadsheetData = withContext(Dispatchers.IO) {
         try {
             val file = File(entity.localPath)
             if (!file.exists()) return@withContext XlsxEngine.emptySheet()
+            onProgress?.invoke("Cədvəl oxunur…")
             when (DocFormat.fromExtension(entity.extension)) {
-                DocFormat.CSV, DocFormat.TSV -> CsvEngine.read(file)
+                DocFormat.CSV, DocFormat.TSV -> CsvEngine.read(file, onProgress)
                 DocFormat.ODS -> OfficeFormatParsers.readOds(file)
                 DocFormat.XLS -> OfficeFormatParsers.readLegacySpreadsheetFallback(file)
-                else -> XlsxEngine.read(file)
+                else -> XlsxEngine.read(file, onProgress)
             }
         } catch (_: Throwable) {
             XlsxEngine.emptySheet()
@@ -667,14 +682,18 @@ class DocumentRepository(
             updated
         }
 
-    suspend fun loadPptx(entity: DocumentEntity): PptxContent = withContext(Dispatchers.IO) {
+    suspend fun loadPptx(
+        entity: DocumentEntity,
+        onProgress: ((String) -> Unit)? = null,
+    ): PptxContent = withContext(Dispatchers.IO) {
         try {
             val file = File(entity.localPath)
             if (!file.exists()) return@withContext PptxEngine.defaultPresentation()
+            onProgress?.invoke("Təqdimat oxunur…")
             when (DocFormat.fromExtension(entity.extension)) {
                 DocFormat.ODP -> OfficeFormatParsers.readOdp(file)
                 DocFormat.PPT -> OfficeFormatParsers.readLegacyPptFallback(file)
-                else -> PptxEngine.read(file)
+                else -> PptxEngine.read(file, onProgress)
             }
         } catch (_: Throwable) {
             PptxEngine.defaultPresentation()
@@ -706,6 +725,7 @@ class DocumentRepository(
         entity: DocumentEntity,
         watermark: WatermarkConfig = prefs.load().watermark,
         addAsDocument: Boolean = true,
+        onProgress: ((String) -> Unit)? = null,
     ): DocumentEntity? = withContext(Dispatchers.IO) {
         val format = DocFormat.fromExtension(entity.extension)
         if (format == DocFormat.PDF) return@withContext entity
@@ -714,12 +734,14 @@ class DocumentRepository(
         else File(exportsDir, "${sanitizeFileName(entity.title)}.pdf")
 
         try {
+            onProgress?.invoke("PDF çevrilməsi hazırlanır…")
             when {
-                format.isWordLike -> PdfExportEngine.exportDocxToPdf(outFile, entity.title, loadDocxOrTxt(entity), watermark)
-                format.isSheetLike -> PdfExportEngine.exportSpreadsheetToPdf(outFile, entity.title, loadSpreadsheet(entity), watermark, includeChart = true)
-                format.isSlideLike -> PdfExportEngine.exportPptxToPdf(outFile, entity.title, loadPptx(entity), watermark)
+                format.isWordLike -> PdfExportEngine.exportDocxToPdf(outFile, entity.title, loadDocxOrTxt(entity, onProgress), watermark)
+                format.isSheetLike -> PdfExportEngine.exportSpreadsheetToPdf(outFile, entity.title, loadSpreadsheet(entity, onProgress), watermark, includeChart = true)
+                format.isSlideLike -> PdfExportEngine.exportPptxToPdf(outFile, entity.title, loadPptx(entity, onProgress), watermark)
                 else -> return@withContext entity
             }
+            onProgress?.invoke("PDF faylı yazılır…")
             insertPdfEntity(outFile, "${entity.title} (PDF)", entity.folderName, "${format.label} faylından çevrilib", addAsDocument)
         } catch (_: Throwable) {
             null
@@ -962,8 +984,8 @@ class DocumentRepository(
         try {
             val file = File(entity.localPath)
             context.contentResolver.openOutputStream(targetUri)?.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
-            }
+                file.inputStream().use { input -> copyBounded(input, out, Long.MAX_VALUE) }
+            } ?: return@withContext false
             true
         } catch (_: Exception) {
             false
@@ -1073,6 +1095,21 @@ class DocumentRepository(
         } else pdfEntity
     }
 
+    /** Copies streams in small chunks and refuses files larger than [maxBytes] (returns false). */
+    private fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, maxBytes: Long): Boolean {
+        val buffer = ByteArray(32 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return false
+            output.write(buffer, 0, read)
+        }
+        output.flush()
+        return true
+    }
+
     private fun uniqueFile(baseTitle: String, ext: String): File {
         val safe = sanitizeFileName(baseTitle)
         var candidate = File(docsDir, "$safe.$ext")
@@ -1096,5 +1133,10 @@ class DocumentRepository(
             .replace(Regex("[^A-Za-z0-9_-]+"), "_")
             .trim('_')
         return replaced.ifBlank { "sened" }.take(40)
+    }
+
+    companion object {
+        /** Largest file accepted from the system picker; parsers apply their own tighter limits. */
+        const val MAX_IMPORT_BYTES: Long = 128L * 1024 * 1024
     }
 }

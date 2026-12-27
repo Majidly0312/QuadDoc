@@ -292,13 +292,27 @@ data class SpreadsheetData(
     }
 
     fun withCell(row: Int, col: Int, value: String): SpreadsheetData {
+        if (row < 0 || col < 0) return this
         val targetRows = maxOf(rows.size, row + 1)
         val targetCols = maxOf(colCount, col + 1)
-        val updated = MutableList(targetRows) { r ->
+        // Only the edited row is re-allocated; untouched rows keep sharing their existing lists.
+        // This keeps typing responsive even in sheets with thousands of rows.
+        val updated = ArrayList<List<String>>(targetRows)
+        for (r in 0 until targetRows) {
             val existing = rows.getOrNull(r) ?: emptyList()
-            MutableList(targetCols) { c -> existing.getOrNull(c).orEmpty() }
+            if (r == row) {
+                val edited = ArrayList<String>(targetCols)
+                for (c in 0 until targetCols) {
+                    edited.add(if (c == col) value else existing.getOrNull(c).orEmpty())
+                }
+                updated.add(edited)
+            } else {
+                updated.add(
+                    if (existing.size == targetCols) existing
+                    else List(targetCols) { c -> existing.getOrNull(c).orEmpty() }
+                )
+            }
         }
-        updated[row][col] = value
         return copy(rows = updated)
     }
 

@@ -78,6 +78,8 @@ data class HomeUiState(
     val unlockTargetDoc: DocumentEntity? = null,
     val pendingRewardedFeature: PremiumFeature? = null,
     val isBusy: Boolean = false,
+    /** Human-readable Azerbaijani description of the current loading stage (shown over the UI). */
+    val busyLabel: String = "",
 )
 
 class QuadDocViewModel(application: Application) : AndroidViewModel(application) {
@@ -265,66 +267,109 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(prefs = it.prefs.copy(sortOption = option)) }
     }
 
+    private fun setBusy(label: String) {
+        _uiState.update { it.copy(isBusy = true, busyLabel = label) }
+    }
+
+    private fun clearBusy() {
+        _uiState.update { it.copy(isBusy = false, busyLabel = "") }
+    }
+
+    /**
+     * Loads the document into the matching editor and updates the loading overlay stage text.
+     * Callers own the busy flag (set before, cleared in their finally block) so nested work never
+     * races and hides the spinner while the file is still being parsed.
+     */
+    private suspend fun openDocumentInternal(doc: DocumentEntity) {
+        val file = File(doc.localPath)
+        if (!file.exists()) {
+            notify("Fayl cihazda tapılmadı")
+            return
+        }
+        repository.markOpened(doc.id)
+        val format = DocFormat.fromExtension(doc.extension)
+        val progress: (String) -> Unit = { label -> setBusy(label) }
+        val editor = when {
+            format == DocFormat.PDF -> {
+                setBusy("PDF səhifələri hazırlanır…")
+                ActiveEditor.PdfViewer(doc)
+            }
+            format.isWordLike -> {
+                setBusy("Mətn sənədi oxunur…")
+                ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc, progress))
+            }
+            format.isSheetLike -> {
+                setBusy("Cədvəl oxunur…")
+                ActiveEditor.SheetEditor(doc, repository.loadSpreadsheet(doc, progress))
+            }
+            format.isSlideLike -> {
+                setBusy("Təqdimat oxunur…")
+                ActiveEditor.SlideEditor(doc, repository.loadPptx(doc, progress))
+            }
+            else -> {
+                setBusy("Fayl oxunur…")
+                ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc, progress))
+            }
+        }
+        setBusy("Redaktor hazırlanır…")
+        _activeEditor.value = editor
+        if (format.isLegacyReadConversion) {
+            notify("${format.label} baxış rejimində açıldı (yadda saxladıqda müasir formata çevrilir)")
+        }
+    }
+
     fun openDocument(doc: DocumentEntity) {
         if (doc.isEncrypted) {
             _uiState.update { it.copy(unlockTargetDoc = doc) }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Sənəd açılır…")
             try {
-                val file = File(doc.localPath)
-                if (!file.exists()) {
-                    _uiState.update { it.copy(isBusy = false) }
-                    notify("Fayl cihazda tapılmadı")
-                    return@launch
-                }
-                repository.markOpened(doc.id)
-                val format = DocFormat.fromExtension(doc.extension)
-                val editor = when {
-                    format == DocFormat.PDF -> ActiveEditor.PdfViewer(doc)
-                    format.isWordLike -> ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc))
-                    format.isSheetLike -> ActiveEditor.SheetEditor(doc, repository.loadSpreadsheet(doc))
-                    format.isSlideLike -> ActiveEditor.SlideEditor(doc, repository.loadPptx(doc))
-                    else -> ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc))
-                }
-                _activeEditor.value = editor
-                if (format.isLegacyReadConversion) {
-                    notify("${format.label} baxış rejimində açıldı (yadda saxladıqda müasir formata çevrilir)")
-                }
+                openDocumentInternal(doc)
             } catch (_: Throwable) {
                 notify("Faylı açmaq mümkün olmadı — format zədələnmiş ola bilər")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun unlockAndOpenPdf(doc: DocumentEntity, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            val decrypted = repository.decryptPdfToTemp(doc, password)
-            _uiState.update { it.copy(isBusy = false) }
-            if (decrypted != null) {
-                repository.markOpened(doc.id)
-                _uiState.update { it.copy(unlockTargetDoc = null) }
-                _activeEditor.value = ActiveEditor.PdfViewer(doc, decryptedTempPath = decrypted.absolutePath)
-            } else {
-                notify("Parol yanlışdır")
+            setBusy("Parol yoxlanılır və PDF açılır…")
+            try {
+                val decrypted = repository.decryptPdfToTemp(doc, password)
+                if (decrypted != null) {
+                    repository.markOpened(doc.id)
+                    _uiState.update { it.copy(unlockTargetDoc = null) }
+                    _activeEditor.value = ActiveEditor.PdfViewer(doc, decryptedTempPath = decrypted.absolutePath)
+                } else {
+                    notify("Parol yanlışdır")
+                }
+            } catch (_: Throwable) {
+                notify("PDF açılarkən xəta baş verdi")
+            } finally {
+                clearBusy()
             }
         }
     }
 
     fun removePdfPassword(doc: DocumentEntity, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            val unlocked = repository.removeEncryption(doc, password)
-            _uiState.update { it.copy(isBusy = false) }
-            if (unlocked != null) {
-                notify("Parol kilidi uğurla qaldırıldı")
-                _activeEditor.value = ActiveEditor.PdfViewer(unlocked)
-            } else {
-                notify("Parol yanlışdır")
+            setBusy("Parol yoxlanılır…")
+            try {
+                val unlocked = repository.removeEncryption(doc, password)
+                if (unlocked != null) {
+                    notify("Parol kilidi uğurla qaldırıldı")
+                    _activeEditor.value = ActiveEditor.PdfViewer(unlocked)
+                } else {
+                    notify("Parol yanlışdır")
+                }
+            } catch (_: Throwable) {
+                notify("Parolu qaldırmaq alınmadı")
+            } finally {
+                clearBusy()
             }
         }
     }
@@ -339,46 +384,49 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
 
     fun createBlank(format: DocFormat, title: String? = null) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Yeni sənəd yaradılır…")
             try {
                 val created = repository.createBlankDocument(format, title)
-                openDocument(created)
+                setBusy("Sənəd açılır…")
+                openDocumentInternal(created)
             } catch (_: Throwable) {
                 notify("Yeni sənəd yaratmaq alınmadı")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun createFromTemplate(template: DocTemplate, fields: Map<String, String>) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Şablon tətbiq edilir…")
             try {
                 val created = repository.createFromTemplate(template, fields)
                 notify("Şablondan yaradıldı: ${created.title}")
-                openDocument(created)
+                setBusy("Sənəd açılır…")
+                openDocumentInternal(created)
             } catch (_: Throwable) {
                 notify("Şablondan yaratmaq alınmadı")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun importDocument(uri: Uri) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Fayl idxal edilir…")
             try {
-                val imported = repository.importFromUri(uri)
+                val imported = repository.importFromUri(uri) { label -> setBusy(label) }
                 if (imported != null) {
                     notify("Fayl əlavə edildi: ${imported.title}")
-                    openDocument(imported)
+                    setBusy("Fayl açılır…")
+                    openDocumentInternal(imported)
                 } else notify("Faylı açmaq mümkün olmadı")
             } catch (_: Throwable) {
                 notify("Fayl idxalı zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
@@ -445,32 +493,42 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
 
     fun convertActiveOrDocToPdf(doc: DocumentEntity, openAfter: Boolean = true) {
         viewModelScope.launch {
-            val current = _activeEditor.value
-            val sourceDoc = when {
-                current is ActiveEditor.TextEditor && current.doc.id == doc.id && current.isDirty -> {
-                    val saved = repository.saveDocxOrTxt(current.doc, current.content)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    saved
+            setBusy("PDF-ə çevrilməyə hazırlanır…")
+            try {
+                val current = _activeEditor.value
+                val sourceDoc = when {
+                    current is ActiveEditor.TextEditor && current.doc.id == doc.id && current.isDirty -> {
+                        val saved = repository.saveDocxOrTxt(current.doc, current.content)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        saved
+                    }
+                    current is ActiveEditor.SheetEditor && current.doc.id == doc.id && current.isDirty -> {
+                        val saved = repository.saveSpreadsheet(current.doc, current.data)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        saved
+                    }
+                    current is ActiveEditor.SlideEditor && current.doc.id == doc.id && current.isDirty -> {
+                        val saved = repository.savePptx(current.doc, current.content)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        saved
+                    }
+                    else -> doc
                 }
-                current is ActiveEditor.SheetEditor && current.doc.id == doc.id && current.isDirty -> {
-                    val saved = repository.saveSpreadsheet(current.doc, current.data)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    saved
-                }
-                current is ActiveEditor.SlideEditor && current.doc.id == doc.id && current.isDirty -> {
-                    val saved = repository.savePptx(current.doc, current.content)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    saved
-                }
-                else -> doc
+                val pdfDoc = repository.convertToPdf(
+                    entity = sourceDoc,
+                    watermark = _uiState.value.prefs.watermark,
+                    addAsDocument = true,
+                    onProgress = { label -> setBusy(label) },
+                )
+                if (pdfDoc != null) {
+                    notify("PDF yaradıldı: ${pdfDoc.title}")
+                    if (openAfter) openDocumentInternal(pdfDoc)
+                } else notify("PDF çevrilməsi alınmadı")
+            } catch (_: Throwable) {
+                notify("PDF çevrilməsi zamanı xəta baş verdi")
+            } finally {
+                clearBusy()
             }
-            _uiState.update { it.copy(isBusy = true) }
-            val pdfDoc = repository.convertToPdf(sourceDoc, _uiState.value.prefs.watermark, addAsDocument = true)
-            _uiState.update { it.copy(isBusy = false) }
-            if (pdfDoc != null) {
-                notify("PDF yaradıldı: ${pdfDoc.title}")
-                if (openAfter) openDocument(pdfDoc)
-            } else notify("PDF çevrilməsi alınmadı")
         }
     }
 
@@ -478,51 +536,51 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
 
     fun mergePdfs(docs: List<DocumentEntity>, outputTitle: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.mergePdfs(docs, outputTitle)
                 if (result != null) {
                     notify("PDF-lər birləşdirildi: ${result.title}")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("Birləşdirmə zamanı xəta baş verdi")
             } catch (_: Throwable) {
                 notify("Birləşdirmə zamanı yaddaş çatışmadı")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun splitPdf(doc: DocumentEntity, pageIndices: List<Int>, outputTitle: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.splitPdf(doc, pageIndices, outputTitle)
                 if (result != null) {
                     notify("Səhifələr ayrıldı: ${result.title}")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("PDF ayırma alınmadı")
             } catch (_: Throwable) {
                 notify("PDF ayırma zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun createPdfFromImages(uris: List<Uri>, title: String, filter: ScanFilter) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.imagesToPdf(uris, title, filter)
                 if (result != null) {
                     notify("Skan PDF yaradıldı (${uris.size} səhifə)")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("Şəkillərdən PDF yaratmaq alınmadı")
             } catch (_: Throwable) {
                 notify("Skan zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
@@ -539,18 +597,18 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
         widthFraction: Float,
     ) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 if (saveToLibrary) repository.saveStampBitmap(name, kind, bitmap)
                 val result = repository.applyStampToPdf(targetDoc, bitmap, pageIndex, xFraction, yFraction, widthFraction)
                 if (result != null) {
                     notify("İmza/möhür tətbiq edildi")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("İmzanı yerləşdirmək alınmadı")
             } catch (_: Throwable) {
                 notify("İmza tətbiq olunarkən xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
@@ -572,77 +630,77 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
 
     fun applyWatermarkToPdf(doc: DocumentEntity, config: WatermarkConfig) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.applyWatermarkToExistingPdf(doc, config)
                 if (result != null) {
                     notify("Su nişanı PDF-ə əlavə edildi")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("Su nişanı tətbiq olunmadı")
             } catch (_: Throwable) {
                 notify("Su nişanı zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun applyPdfTextEdits(doc: DocumentEntity, effectiveFile: File, edits: List<PdfTextEdit>) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.applyPdfTextEdits(doc, effectiveFile, edits)
                 if (result != null) {
                     notify("PDF mətni yadda saxlanıldı (${edits.size} dəyişiklik)")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else {
                     notify("PDF mətnini saxlamaq alınmadı")
                 }
             } catch (_: Throwable) {
                 notify("PDF redaktəsi zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun rotatePdfPage(doc: DocumentEntity, effectiveFile: File, pageIndex: Int, deltaDegrees: Int) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.rotatePdfPage(doc, effectiveFile, pageIndex, deltaDegrees)
                 if (result != null) {
                     notify("Səhifə çevrildi")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("Səhifəni çevirmək alınmadı")
             } catch (_: Throwable) {
                 notify("Səhifə çevrilərkən xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun deletePdfPage(doc: DocumentEntity, effectiveFile: File, pageIndex: Int) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val result = repository.deletePdfPage(doc, effectiveFile, pageIndex)
                 if (result != null) {
                     notify("Səhifə silindi")
-                    openDocument(result)
+                    openDocumentInternal(result)
                 } else notify("Sonuncu səhifə silinə bilməz")
             } catch (_: Throwable) {
                 notify("Səhifə silinərkən xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }
 
     fun encryptPdf(doc: DocumentEntity, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            setBusy("Emal olunur…")
             try {
                 val updated = repository.encryptPdfDocument(doc, password)
                 if (updated != null) {
@@ -654,7 +712,7 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
             } catch (_: Throwable) {
                 notify("Şifrələmə zamanı xəta baş verdi")
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                clearBusy()
             }
         }
     }

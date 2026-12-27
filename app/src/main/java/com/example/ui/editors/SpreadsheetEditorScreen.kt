@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,11 +21,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -58,6 +61,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,11 +79,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.docengine.ChartSeries
@@ -136,7 +142,7 @@ fun SpreadsheetEditorScreen(
 
     // Live Excel Status Bar stats for the currently selected column
     val colNumericValues = remember(data, safeCol) {
-        (1 until rowCount).mapNotNull { r ->
+        (1 until minOf(rowCount, 1000)).mapNotNull { r ->
             val lbl = data.cellAt(r, 0).trim()
             if (lbl.equals("CƏMİ", true) || lbl.equals("YEKUN", true)) return@mapNotNull null
             val raw = data.cellAt(r, safeCol)
@@ -501,23 +507,40 @@ fun SpreadsheetEditorScreen(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Crisp Spreadsheet Grid
+            // Virtualized Spreadsheet Grid: only the visible rows and columns are composed,
+            // so a 3000-row workbook stays as light and smooth as a small one.
             val hScroll = rememberScrollState()
-            val vScroll = rememberScrollState()
+            val listState = rememberLazyListState()
             val colWidth = if (compactCols) 94.dp else 124.dp
             val rowNumWidth = 40.dp
             val cellHeight = 44.dp
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .horizontalScroll(hScroll)
-                    .verticalScroll(vScroll),
+                    .fillMaxWidth(),
             ) {
-                Column {
+                val viewportWidthPx = constraints.maxWidth
+                val colWidthPx = with(LocalDensity.current) { colWidth.toPx() }.coerceAtLeast(1f)
+                val colWindow by remember(colWidthPx, viewportWidthPx, colCount) {
+                    derivedStateOf {
+                        val first = (hScroll.value / colWidthPx).toInt().coerceAtLeast(0)
+                        val visibleCount = (viewportWidthPx / colWidthPx).toInt() + 2
+                        val start = (first - 1).coerceIn(0, (colCount - 1).coerceAtLeast(0))
+                        val end = (first + visibleCount + 1).coerceIn(start + 1, colCount.coerceAtLeast(1))
+                        start to end
+                    }
+                }
+                val startCol = colWindow.first
+                val endCol = colWindow.second
+
+                Column(modifier = Modifier.fillMaxSize()) {
                     // Column letter header row
-                    Row {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(hScroll),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .width(rowNumWidth)
@@ -525,7 +548,8 @@ fun SpreadsheetEditorScreen(
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                         )
-                        for (c in 0 until colCount) {
+                        if (startCol > 0) Spacer(Modifier.width(colWidth * startCol))
+                        for (c in startCol until endCol) {
                             val activeCol = c == safeCol
                             Box(
                                 modifier = Modifier
@@ -544,69 +568,61 @@ fun SpreadsheetEditorScreen(
                                 )
                             }
                         }
+                        if (endCol < colCount) Spacer(Modifier.width(colWidth * (colCount - endCol)))
                     }
 
-                    // Data rows
-                    for (r in 0 until rowCount) {
-                        Row {
+                    // Data rows (lazy: off-screen rows are never composed)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        items(count = rowCount, key = { it }) { r ->
                             val activeRow = r == safeRow
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .width(rowNumWidth)
+                                    .fillMaxWidth()
                                     .height(cellHeight)
-                                    .background(if (activeRow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    .clickable { selRow = r },
-                                contentAlignment = Alignment.Center,
+                                    .horizontalScroll(hScroll),
                             ) {
-                                Text(
-                                    text = "${r + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (activeRow) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (activeRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            for (c in 0 until colCount) {
-                                val selected = r == safeRow && c == safeCol
-                                val isHeader = r == 0
-                                val bg = when {
-                                    isHeader -> headerAccent
-                                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                    r % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    else -> MaterialTheme.colorScheme.surface
-                                }
-                                val textVal = data.displayValue(r, c)
-                                val isNum = !isHeader && textVal.replace("₼", "").replace(",", ".").trim().toDoubleOrNull() != null
                                 Box(
                                     modifier = Modifier
-                                        .width(colWidth)
+                                        .width(rowNumWidth)
                                         .height(cellHeight)
-                                        .background(bg)
-                                        .border(
-                                            width = if (selected) 2.dp else 0.5.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        )
-                                        .clickable {
-                                            selRow = r
-                                            selCol = c
-                                        }
-                                        .padding(horizontal = 8.dp),
-                                    contentAlignment = if (isNum) Alignment.CenterEnd else Alignment.CenterStart,
+                                        .background(if (activeRow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        .clickable { selRow = r },
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = textVal,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isHeader) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = if (isNum) TextAlign.End else TextAlign.Start,
+                                        text = "${r + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (activeRow) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (activeRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                if (startCol > 0) Spacer(Modifier.width(colWidth * startCol))
+                                for (c in startCol until endCol) {
+                                    SheetGridCell(
+                                        data = data,
+                                        row = r,
+                                        col = c,
+                                        selected = r == safeRow && c == safeCol,
+                                        headerAccent = headerAccent,
+                                        colWidth = colWidth,
+                                        cellHeight = cellHeight,
+                                        onClick = {
+                                            selRow = r
+                                            selCol = c
+                                        },
+                                    )
+                                }
+                                if (endCol < colCount) Spacer(Modifier.width(colWidth * (colCount - endCol)))
                             }
                         }
+                        item { Spacer(Modifier.height(90.dp)) }
                     }
-                    Spacer(Modifier.height(90.dp))
                 }
             }
         }
@@ -685,6 +701,51 @@ fun SpreadsheetEditorScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showExitConfirm = false; onBack() }) { Text("Saxlamadan çıx") }
             },
+        )
+    }
+}
+
+@Composable
+private fun SheetGridCell(
+    data: SpreadsheetData,
+    row: Int,
+    col: Int,
+    selected: Boolean,
+    headerAccent: Color,
+    colWidth: Dp,
+    cellHeight: Dp,
+    onClick: () -> Unit,
+) {
+    val textVal = remember(data, row, col) { data.displayValue(row, col) }
+    val isHeader = row == 0
+    val bg = when {
+        isHeader -> headerAccent
+        selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        row % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val isNum = !isHeader && textVal.replace("₼", "").replace(",", ".").trim().toDoubleOrNull() != null
+    Box(
+        modifier = Modifier
+            .width(colWidth)
+            .height(cellHeight)
+            .background(bg)
+            .border(
+                width = if (selected) 2.dp else 0.5.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = if (isNum) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Text(
+            text = textVal,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
+            color = if (isHeader) Color.White else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = if (isNum) TextAlign.End else TextAlign.Start,
         )
     }
 }

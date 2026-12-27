@@ -290,4 +290,166 @@ class QuadDocRobolectricTest {
         assertEquals(2, readBack.paragraphs.count { it.image != null })
         file.delete()
     }
+
+    // ==================== 30–40 KB STRESS / SAFETY TESTS ====================
+
+    private fun writeZip(file: File, entries: Map<String, String>, stored: Boolean = false) {
+        java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+            entries.forEach { (name, content) ->
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                val entry = java.util.zip.ZipEntry(name)
+                if (stored) {
+                    entry.method = java.util.zip.ZipEntry.STORED
+                    entry.size = bytes.size.toLong()
+                    entry.compressedSize = bytes.size.toLong()
+                    entry.crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    @Test
+    fun `tiny xlsx with a far away cell does not allocate a giant grid`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(ctx.cacheDir, "stress_far_cell.xlsx")
+        writeZip(
+            file,
+            mapOf(
+                "xl/worksheets/sheet1.xml" to
+                    """<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""" +
+                    """<row r="1"><c r="A1" t="inlineStr"><is><t>Ad</t></is></c><c r="B1" t="inlineStr"><is><t>Dəyər</t></is></c></row>""" +
+                    """<row r="2"><c r="A2" t="inlineStr"><is><t>Test</t></is></c><c r="B2"><v>42</v></c></row>""" +
+                    """<row r="1048576"><c r="XFD1048576"><v>999</v></c></row>""" +
+                    """</sheetData></worksheet>"""
+            )
+        )
+        val labels = mutableListOf<String>()
+        val sheet = com.example.core.docengine.XlsxEngine.read(file) { labels.add(it) }
+        assertTrue("rowCount must stay capped", sheet.rowCount <= com.example.core.docengine.XlsxEngine.MAX_ROWS)
+        assertTrue("colCount must stay capped", sheet.colCount <= com.example.core.docengine.XlsxEngine.MAX_COLS)
+        assertEquals("Ad", sheet.cellAt(0, 0))
+        assertEquals("42", sheet.cellAt(1, 1))
+        assertTrue("Expected progress labels", labels.isNotEmpty())
+        file.delete()
+    }
+
+    @Test
+    fun `large xlsx round trips through bounded reader with progress`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(ctx.cacheDir, "stress_big_sheet.xlsx")
+        val rows = 1500
+        val data = com.example.core.docengine.SpreadsheetData(
+            rows = List(rows) { r -> List(8) { c -> if (r == 0) "Başlıq $c" else "R$r-C$c" } },
+        )
+        com.example.core.docengine.XlsxEngine.write(file, data)
+        val labels = mutableListOf<String>()
+        val started = System.currentTimeMillis()
+        val read = com.example.core.docengine.XlsxEngine.read(file) { labels.add(it) }
+        val elapsed = System.currentTimeMillis() - started
+        assertEquals(rows, read.rowCount)
+        assertEquals(8, read.colCount)
+        assertEquals("R1499-C7", read.cellAt(1499, 7))
+        assertTrue("Expected progress labels", labels.isNotEmpty())
+        assertTrue("Reading 1500x8 sheet took too long: ${elapsed}ms", elapsed < 15_000)
+
+        // Editing a single cell must not deep-copy every untouched row.
+        val edited = read.withCell(10, 2, "dəyişdi")
+        assertEquals("dəyişdi", edited.cellAt(10, 2))
+        assertTrue(edited.rows[5] === read.rows[5])
+        file.delete()
+    }
+
+    @Test
+    fun `35 kb docx with hundreds of paragraphs opens paginates and reports progress`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(ctx.cacheDir, "stress_many_paragraphs.docx")
+        val xml = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>""")
+        var i = 0
+        while (xml.length < 36_000) {
+            xml.append("<w:p><w:r><w:t>Sətir ").append(i).append(" test mətni</w:t></w:r></w:p>")
+            i++
+        }
+        xml.append("</w:body></w:document>")
+        writeZip(file, mapOf("word/document.xml" to xml.toString()), stored = true)
+        assertTrue("Generated file should be 30-40KB range, got ${file.length()}", file.length() in 30_000..40_000)
+
+        val labels = mutableListOf<String>()
+        val parsed = DocxEngine.read(file) { labels.add(it) }
+        assertTrue("Expected many paragraphs, got ${parsed.paragraphs.size}", parsed.paragraphs.size >= 500)
+        assertTrue(parsed.paragraphs.size <= DocxEngine.MAX_PARAGRAPHS)
+        assertTrue("Expected progress labels, got $labels", labels.isNotEmpty())
+        val pages = parsed.paginate()
+        assertTrue("Expected multiple pages", pages.size >= 2)
+        assertTrue(parsed.stats().wordCount > 0)
+        file.delete()
+    }
+
+    @Test
+    fun `oversized docx table and huge pptx cloud are capped safely`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val docx = File(ctx.cacheDir, "stress_big_table.docx")
+        val tbl = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>""")
+        val cols = 70
+        val rows = 2200
+        for (r in 0 until rows) {
+            tbl.append("<w:tr>")
+            for (c in 0 until cols) {
+                tbl.append("<w:tc><w:p><w:r><w:t>").append(r).append(':').append(c).append("</w:t></w:r></w:p></w:tc>")
+            }
+            tbl.append("</w:tr>")
+        }
+        tbl.append("</w:tbl></w:body></w:document>")
+        writeZip(docx, mapOf("word/document.xml" to tbl.toString()))
+        val parsedDoc = DocxEngine.read(docx)
+        val table = parsedDoc.paragraphs.firstOrNull { it.table != null }?.table
+        assertNotNull("Expected a table", table)
+        assertTrue("Table rows must be capped", table!!.rows.size <= DocxEngine.MAX_TABLE_ROWS)
+        assertTrue("Table columns must be capped", table.colCount <= DocxEngine.MAX_TABLE_COLS)
+        docx.delete()
+
+        val pptx = File(ctx.cacheDir, "stress_many_slides.pptx")
+        val entries = LinkedHashMap<String, String>()
+        for (s in 1..350) {
+            entries["ppt/slides/slide$s.xml"] =
+                """<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Slayd $s başlığı</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"""
+        }
+        writeZip(pptx, entries)
+        val slideLabels = mutableListOf<String>()
+        val pres = com.example.core.docengine.PptxEngine.read(pptx) { slideLabels.add(it) }
+        assertTrue(pres.slides.isNotEmpty())
+        assertTrue("Slides must be capped", pres.slides.size <= com.example.core.docengine.PptxEngine.MAX_SLIDES)
+        assertEquals("Slayd 1 başlığı", pres.slides.first().title)
+        assertTrue("Expected progress labels", slideLabels.isNotEmpty())
+        pptx.delete()
+    }
+
+    @Test
+    fun `large csv and txt files are read with hard caps and no crash`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val csv = File(ctx.cacheDir, "stress_big.csv")
+        val csvText = buildString {
+            for (r in 0 until 3000) {
+                append("Sətir$r")
+                for (c in 1 until 20) append(",Dəyər$r-$c")
+                append('\n')
+            }
+        }
+        csv.writeText(csvText)
+        val labels = mutableListOf<String>()
+        val sheet = com.example.core.docengine.CsvEngine.read(csv) { labels.add(it) }
+        assertEquals(400, sheet.rowCount)
+        assertTrue(sheet.colCount <= 100)
+        assertTrue(labels.isNotEmpty())
+        csv.delete()
+
+        val txt = File(ctx.cacheDir, "stress_big.txt")
+        txt.writeText((0 until 4000).joinToString("\n") { "Sətir $it — Azərbaycan mətni sınaq" })
+        assertTrue(txt.length() > 30_000)
+        val doc = com.example.core.docengine.TxtEngine.read(txt) { labels.add(it) }
+        assertEquals(4000, doc.paragraphs.size)
+        txt.delete()
+    }
 }

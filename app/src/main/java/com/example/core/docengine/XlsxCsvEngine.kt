@@ -14,10 +14,20 @@ import java.util.zip.ZipOutputStream
  */
 object XlsxEngine {
 
-    fun read(file: File): SpreadsheetData {
+    // Hard caps protect low-RAM phones from tiny but malicious / badly formatted workbooks
+    // (for example a single formatted cell at XFD1048576 would otherwise allocate millions of rows).
+    const val MAX_ROWS = 3000
+    const val MAX_COLS = 100
+    private const val MAX_CELL_CHARS = 32_768
+    private const val MAX_SHARED_STRINGS = 100_000
+    private const val MAX_SHARED_STRING_CHARS = 32_768
+    private val CELL_COORD_REGEX = Regex("""([A-Za-z]+)(\d+)""")
+
+    fun read(file: File, onProgress: ((String) -> Unit)? = null): SpreadsheetData {
         if (!file.exists()) return emptySheet()
         return try {
             ZipFile(file).use { zip ->
+                onProgress?.invoke("Ortaq mətnlər oxunur…")
                 val sharedStrings = readSharedStrings(zip)
                 val sheetEntry = zip.getEntry("xl/worksheets/sheet1.xml")
                     ?: zip.entries().asSequence().firstOrNull {
@@ -25,6 +35,7 @@ object XlsxEngine {
                     }
                     ?: return emptySheet()
 
+                onProgress?.invoke("Cədvəl vərəqi ayrışdırılır…")
                 val cellMap = mutableMapOf<Pair<Int, Int>, String>()
                 var maxRow = 0
                 var maxCol = 0
@@ -58,8 +69,8 @@ object XlsxEngine {
                             XmlPullParser.TEXT -> {
                                 val t = parser.text.orEmpty()
                                 when {
-                                    inFormula -> formulaBuf.append(t)
-                                    inValue || inInlineText -> valueBuf.append(t)
+                                    inFormula -> if (formulaBuf.length < MAX_CELL_CHARS) formulaBuf.append(t.take(MAX_CELL_CHARS - formulaBuf.length))
+                                    inValue || inInlineText -> if (valueBuf.length < MAX_CELL_CHARS) valueBuf.append(t.take(MAX_CELL_CHARS - valueBuf.length))
                                 }
                             }
                             XmlPullParser.END_TAG -> when (name) {
@@ -70,17 +81,19 @@ object XlsxEngine {
                                     val coords = parseCellCoords(currentRef)
                                     if (coords != null) {
                                         val (r, c) = coords
-                                        val raw = when {
-                                            formulaBuf.isNotEmpty() -> "=${formulaBuf}"
-                                            currentType == "s" -> {
-                                                val idx = valueBuf.toString().toIntOrNull()
-                                                if (idx != null) sharedStrings.getOrElse(idx) { "" } else ""
+                                        if (r in 0 until MAX_ROWS && c in 0 until MAX_COLS) {
+                                            val raw = when {
+                                                formulaBuf.isNotEmpty() -> "=${formulaBuf}"
+                                                currentType == "s" -> {
+                                                    val idx = valueBuf.toString().toIntOrNull()
+                                                    if (idx != null) sharedStrings.getOrElse(idx) { "" } else ""
+                                                }
+                                                else -> valueBuf.toString()
                                             }
-                                            else -> valueBuf.toString()
+                                            cellMap[r to c] = raw
+                                            if (r > maxRow) maxRow = r
+                                            if (c > maxCol) maxCol = c
                                         }
-                                        cellMap[r to c] = raw
-                                        if (r > maxRow) maxRow = r
-                                        if (c > maxCol) maxCol = c
                                     }
                                 }
                             }
@@ -89,8 +102,9 @@ object XlsxEngine {
                     }
                 }
 
-                val rowsCount = maxOf(maxRow + 1, 8)
-                val colsCount = maxOf(maxCol + 1, 5)
+                val rowsCount = maxOf(maxRow + 1, 8).coerceAtMost(MAX_ROWS)
+                val colsCount = maxOf(maxCol + 1, 5).coerceAtMost(MAX_COLS)
+                onProgress?.invoke("Cədvəl sətirləri hazırlanır…")
                 val rows = List(rowsCount) { r ->
                     List(colsCount) { c -> cellMap[r to c].orEmpty() }
                 }
@@ -121,11 +135,13 @@ object XlsxEngine {
                         }
                         "t" -> if (inSi) inT = true
                     }
-                    XmlPullParser.TEXT -> if (inT) buf.append(parser.text.orEmpty())
+                    XmlPullParser.TEXT -> if (inT && buf.length < MAX_SHARED_STRING_CHARS) {
+                        buf.append(parser.text.orEmpty().take(MAX_SHARED_STRING_CHARS - buf.length))
+                    }
                     XmlPullParser.END_TAG -> when (name) {
                         "t" -> inT = false
                         "si" -> {
-                            list.add(buf.toString())
+                            if (list.size < MAX_SHARED_STRINGS) list.add(buf.toString())
                             inSi = false
                         }
                     }
@@ -137,7 +153,7 @@ object XlsxEngine {
     }
 
     private fun parseCellCoords(ref: String): Pair<Int, Int>? {
-        val match = Regex("""([A-Za-z]+)(\d+)""").matchEntire(ref.trim()) ?: return null
+        val match = CELL_COORD_REGEX.matchEntire(ref.trim()) ?: return null
         val col = SpreadsheetData.columnIndex(match.groupValues[1])
         val row = (match.groupValues[2].toIntOrNull() ?: return null) - 1
         return if (row >= 0 && col >= 0) row to col else null
@@ -252,9 +268,15 @@ object XlsxEngine {
 }
 
 object CsvEngine {
-    fun read(file: File): SpreadsheetData {
+    private const val MAX_CSV_BYTES = 2_000_000
+    private const val MAX_CSV_LINES = 400
+    private const val MAX_CSV_COLS = 100
+    private const val MAX_CSV_CELL_CHARS = 32_768
+
+    fun read(file: File, onProgress: ((String) -> Unit)? = null): SpreadsheetData {
         if (!file.exists()) return XlsxEngine.emptySheet()
-        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+        onProgress?.invoke("Mətn faylı oxunur…")
+        val text = runCatching { readCappedText(file, MAX_CSV_BYTES) }.getOrDefault("")
         if (text.isBlank()) return XlsxEngine.emptySheet()
 
         val firstLine = text.lineSequence().firstOrNull().orEmpty()
@@ -268,16 +290,33 @@ object CsvEngine {
             else -> ','
         }
 
+        onProgress?.invoke("Sətirlər və sütunlar ayrılır…")
         val parsedRows = mutableListOf<List<String>>()
-        for (line in text.lines().take(400)) {
-            if (line.isBlank() && parsedRows.isNotEmpty()) continue
-            parsedRows.add(parseCsvLine(line, delimiter))
+        for (line in text.lineSequence().take(MAX_CSV_LINES)) {
+            val clean = line.trimEnd('\r')
+            if (clean.isBlank() && parsedRows.isNotEmpty()) continue
+            parsedRows.add(parseCsvLine(clean, delimiter))
         }
-        val cols = maxOf(parsedRows.maxOfOrNull { it.size } ?: 4, 4)
+        val cols = maxOf(parsedRows.maxOfOrNull { it.size } ?: 4, 4).coerceAtMost(MAX_CSV_COLS)
         val normalized = parsedRows.map { r ->
-            if (r.size >= cols) r else r + List(cols - r.size) { "" }
+            if (r.size >= cols) r.take(cols) else r + List(cols - r.size) { "" }
         }.ifEmpty { List(8) { List(cols) { "" } } }
         return SpreadsheetData(sheetName = if (isTsv) "TSV" else "CSV", rows = normalized, delimiter = delimiter)
+    }
+
+    private fun readCappedText(file: File, maxBytes: Int): String {
+        val length = minOf(file.length().coerceAtLeast(0L), maxBytes.toLong()).toInt()
+        val bytes = ByteArray(length)
+        java.io.FileInputStream(file).use { input ->
+            var offset = 0
+            while (offset < length) {
+                val read = input.read(bytes, offset, length - offset)
+                if (read <= 0) break
+                offset += read
+            }
+            val actual = if (offset == length) bytes else bytes.copyOf(offset)
+            return String(actual, Charsets.UTF_8).removePrefix("\uFEFF")
+        }
     }
 
     fun write(file: File, data: SpreadsheetData) {
@@ -310,14 +349,14 @@ object CsvEngine {
                     }
                 }
                 ch == delimiter && !inQuotes -> {
-                    result.add(cur.toString())
+                    if (result.size < MAX_CSV_COLS) result.add(cur.toString())
                     cur.clear()
                 }
-                else -> cur.append(ch)
+                else -> if (cur.length < MAX_CSV_CELL_CHARS) cur.append(ch)
             }
             i++
         }
-        result.add(cur.toString())
+        if (result.size < MAX_CSV_COLS) result.add(cur.toString())
         return result
     }
 }

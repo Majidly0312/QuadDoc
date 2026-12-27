@@ -14,24 +14,35 @@ import java.util.zip.ZipOutputStream
  */
 object PptxEngine {
 
-    fun read(file: File): PptxContent {
+    const val MAX_SLIDES = 300
+    private const val MAX_BLOCKS_PER_SLIDE = 200
+    private const val MAX_BLOCK_CHARS = 32_768
+    private const val MAX_SLIDE_XML_BYTES = 512 * 1024
+    private val SLIDE_ENTRY_REGEX = Regex("""ppt/slides/slide\d+\.xml""")
+    private val SLIDE_NUMBER_REGEX = Regex("""\d+""")
+    private val BG_REGEX = Regex("""<p:bg>.*?srgbClr val="([A-Fa-f0-9]{6})"""", RegexOption.DOT_MATCHES_ALL)
+
+    fun read(file: File, onProgress: ((String) -> Unit)? = null): PptxContent {
         if (!file.exists()) return defaultPresentation()
         return try {
             ZipFile(file).use { zip ->
+                onProgress?.invoke("Slayd faylları tapılır…")
                 val slideEntries = zip.entries().asSequence()
-                    .filter { it.name.matches(Regex("""ppt/slides/slide\d+\.xml""")) }
+                    .filter { SLIDE_ENTRY_REGEX.matches(it.name) }
                     .sortedBy {
-                        Regex("""\d+""").find(it.name)?.value?.toIntOrNull() ?: 0
+                        SLIDE_NUMBER_REGEX.find(it.name)?.value?.toIntOrNull() ?: 0
                     }
+                    .take(MAX_SLIDES)
                     .toList()
 
                 if (slideEntries.isEmpty()) return defaultPresentation()
 
                 val slides = slideEntries.mapIndexed { idx, entry ->
+                    onProgress?.invoke("Slayd ${idx + 1}/${slideEntries.size} oxunur…")
                     val texts = extractShapeTexts(zip, entry.name)
                     val notesEntry = "ppt/notesSlides/notesSlide${idx + 1}.xml"
                     val notes = if (zip.getEntry(notesEntry) != null) {
-                        extractShapeTexts(zip, notesEntry).joinToString("\n").trim()
+                        extractShapeTexts(zip, notesEntry).joinToString("\n").trim().take(MAX_BLOCK_CHARS)
                     } else ""
                     val bgHex = extractBgHex(zip, entry.name)
                     val palette = SlidePalette.entries.firstOrNull {
@@ -39,8 +50,8 @@ object PptxEngine {
                     } ?: SlidePalette.entries[idx % SlidePalette.entries.size]
 
                     SlideItem(
-                        title = texts.firstOrNull()?.ifBlank { "Slayd ${idx + 1}" } ?: "Slayd ${idx + 1}",
-                        body = if (texts.size > 1) texts.drop(1).joinToString("\n") else "",
+                        title = texts.firstOrNull()?.ifBlank { "Slayd ${idx + 1}" }?.take(500) ?: "Slayd ${idx + 1}",
+                        body = if (texts.size > 1) texts.drop(1).joinToString("\n").take(MAX_BLOCK_CHARS) else "",
                         notes = notes,
                         palette = palette,
                     )
@@ -81,14 +92,16 @@ object PptxEngine {
                         }
                         "t" -> if (inParagraph) inText = true
                     }
-                    XmlPullParser.TEXT -> if (inText) paraBuf.append(parser.text.orEmpty())
+                    XmlPullParser.TEXT -> if (inText && paraBuf.length < MAX_BLOCK_CHARS) {
+                        paraBuf.append(parser.text.orEmpty().take(MAX_BLOCK_CHARS - paraBuf.length))
+                    }
                     XmlPullParser.END_TAG -> when (name) {
                         "t" -> inText = false
                         "p" -> if (inParagraph) {
                             val line = paraBuf.toString().trim()
-                            if (line.isNotEmpty()) {
+                            if (line.isNotEmpty() && blockBuf.length < MAX_BLOCK_CHARS) {
                                 if (paraCount > 0) blockBuf.append('\n')
-                                blockBuf.append(line)
+                                blockBuf.append(line.take(MAX_BLOCK_CHARS - blockBuf.length))
                                 paraCount++
                             }
                             inParagraph = false
@@ -96,7 +109,7 @@ object PptxEngine {
                         "txBody" -> {
                             if (inTxBody) {
                                 val text = blockBuf.toString().trim()
-                                if (text.isNotEmpty()) blocks.add(text)
+                                if (text.isNotEmpty() && blocks.size < MAX_BLOCKS_PER_SLIDE) blocks.add(text)
                                 inTxBody = false
                             }
                         }
@@ -110,9 +123,21 @@ object PptxEngine {
 
     private fun extractBgHex(zip: ZipFile, entryName: String): String? {
         val entry = zip.getEntry(entryName) ?: return null
-        val xml = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val match = Regex("""<p:bg>.*?srgbClr val="([A-Fa-f0-9]{6})"""").find(xml)
-        return match?.groupValues?.get(1)
+        val xml = runCatching {
+            zip.getInputStream(entry).use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8 * 1024)
+                var total = 0
+                while (total < MAX_SLIDE_XML_BYTES) {
+                    val n = input.read(buf, 0, minOf(buf.size, MAX_SLIDE_XML_BYTES - total))
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                }
+                out.toString("UTF-8")
+            }
+        }.getOrDefault("")
+        return BG_REGEX.find(xml)?.groupValues?.get(1)
     }
 
     fun write(file: File, content: PptxContent) {

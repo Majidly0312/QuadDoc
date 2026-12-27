@@ -19,6 +19,7 @@ object PdfCryptoEngine {
     private const val IV_LEN = 12
     private const val ITERATIONS = 10_000
     private const val KEY_BITS = 256
+    private const val MAX_CRYPTO_BYTES = 64L * 1024 * 1024 // GCM keeps the whole file in RAM
 
     fun isEncryptedFile(file: File): Boolean {
         if (!file.exists() || file.length() < MAGIC.size + SALT_LEN + IV_LEN) return false
@@ -33,6 +34,7 @@ object PdfCryptoEngine {
 
     fun encryptFile(source: File, destination: File, password: String) {
         require(password.isNotEmpty()) { "Parol boş ola bilməz" }
+        require(source.length() in 1..MAX_CRYPTO_BYTES) { "Fayl şifrələmək üçün çox böyükdür" }
         val plain = source.readBytes()
         val random = SecureRandom()
         val salt = ByteArray(SALT_LEN).also(random::nextBytes)
@@ -54,6 +56,7 @@ object PdfCryptoEngine {
 
     fun decryptToFile(encryptedFile: File, targetFile: File, password: String): Boolean {
         return try {
+            if (encryptedFile.length() !in 1..MAX_CRYPTO_BYTES) return false
             val all = encryptedFile.readBytes()
             val headerSize = MAGIC.size + SALT_LEN + IV_LEN
             if (all.size <= headerSize) return false

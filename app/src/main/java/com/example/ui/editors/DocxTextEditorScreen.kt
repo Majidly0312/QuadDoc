@@ -1046,7 +1046,7 @@ fun DocxTextEditorScreen(
                                             val img = para.image
                                             val bitmap = remember(img) {
                                                 runCatching {
-                                                    BitmapFactory.decodeByteArray(img.bytes, 0, img.bytes.size)?.asImageBitmap()
+                                                    decodeDocImageForDisplay(img.bytes)?.asImageBitmap()
                                                 }.getOrNull()
                                             }
                                             val imgAlign = when (para.alignment) {
@@ -1511,8 +1511,14 @@ private fun EditableDocTableBlock(
             .clip(RoundedCornerShape(6.dp))
             .border(if (isFocused) 1.5.dp else 1.dp, if (isFocused) TealMint else borderCol, RoundedCornerShape(6.dp)),
     ) {
-        val colCount = table.colCount.coerceAtLeast(1)
-        table.rows.forEachIndexed { rIdx, row ->
+        // Huge imported tables would otherwise compose thousands of text fields at once and freeze
+        // the UI; only the top-left window is rendered on screen (the full table is kept intact for
+        // saving and PDF export).
+        val totalRows = table.rows.size
+        val totalCols = table.colCount.coerceAtLeast(1)
+        val colCount = totalCols.coerceAtMost(MAX_RENDERED_TABLE_COLS)
+        val rowsToRender = if (totalRows > MAX_RENDERED_TABLE_ROWS) table.rows.subList(0, MAX_RENDERED_TABLE_ROWS) else table.rows
+        rowsToRender.forEachIndexed { rIdx, row ->
             val isHdr = rIdx == 0 && table.hasHeaderRow
             Row(
                 modifier = Modifier
@@ -1557,6 +1563,14 @@ private fun EditableDocTableBlock(
                     }
                 }
             }
+        }
+        if (totalRows > MAX_RENDERED_TABLE_ROWS || totalCols > MAX_RENDERED_TABLE_COLS) {
+            Text(
+                text = "Cədvəlin ${totalRows}×$totalCols ölçüsündən ilk ${rowsToRender.size}×$colCount hissəsi göstərilir. Tam cədvəl saxlanılır və PDF-ə çıxarılır.",
+                style = MaterialTheme.typography.labelSmall,
+                color = paperTheme.muted,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
         if (isFocused && !readOnly) {
             Row(
@@ -1793,6 +1807,30 @@ private fun loadDocImage(context: Context, uri: Uri): DocImage? {
 }
 
 private const val MAX_DOC_IMAGE_EDGE = 1600
+
+/** Max rows/columns of a single table drawn in the editor; the rest is preserved in the model. */
+private const val MAX_RENDERED_TABLE_ROWS = 80
+private const val MAX_RENDERED_TABLE_COLS = 12
+
+/** Decodes an embedded document picture downsampled to at most this edge for on-screen display. */
+private const val MAX_DISPLAY_IMAGE_EDGE = 1280
+
+private fun decodeDocImageForDisplay(bytes: ByteArray): Bitmap? {
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (
+            (bounds.outWidth / sample) > MAX_DISPLAY_IMAGE_EDGE ||
+            (bounds.outHeight / sample) > MAX_DISPLAY_IMAGE_EDGE
+        ) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }.getOrNull()
+}
 
 private fun encodeDocImage(bitmap: Bitmap): DocImage? {
     return runCatching {

@@ -46,34 +46,49 @@ object DocxEngine {
         }
     }
 
-    fun read(file: File): DocxContent {
+    // Bounds that keep tiny but malformed / hostile documents from exhausting RAM or freezing
+    // the UI thread. Real 30–40 KB documents stay far below these values.
+    const val MAX_PARAGRAPHS = 20_000
+    const val MAX_TABLE_ROWS = 2_000
+    const val MAX_TABLE_COLS = 64
+    private const val MAX_PARAGRAPH_CHARS = 200_000
+    private const val MAX_RUNS_PER_PARAGRAPH = 2_000
+    private const val MAX_HEADER_FOOTER_CHARS = 100_000
+    private const val MAX_IMAGES_PER_DOC = 200
+
+    fun read(file: File, onProgress: ((String) -> Unit)? = null): DocxContent {
         if (!file.exists()) return DocxContent(listOf(DocParagraph(text = "")))
 
         try {
             ZipFile(file).use { zip ->
+                onProgress?.invoke("DOCX arxivi açılır…")
                 val entry = zip.getEntry("word/document.xml")
                     ?: return DocxContent(listOf(DocParagraph(text = "")))
 
+                onProgress?.invoke("Başlıq və alt yazı oxunur…")
                 val headerText = readSimplePartText(zip, "word/header1.xml")
                 val footerText = readSimplePartText(zip, "word/footer1.xml")
-                val imageRels = readImageRels(zip)
+                val imageRels = readImageRels(zip, onProgress)
 
+                onProgress?.invoke("Mətn, cədvəl və düsturlar ayrışdırılır…")
                 val parsed = zip.getInputStream(entry).use { stream ->
                     parseDocumentXml(stream, imageRels)
                 }
+                onProgress?.invoke("Səhifə ölçüsü təyin edilir…")
                 return parsed.copy(
                     headerText = headerText.ifBlank { parsed.headerText },
                     footerText = footerText.ifBlank { parsed.footerText },
                 )
             }
         } catch (_: Throwable) {
+            onProgress?.invoke("Alternativ oxuma rejimi yoxlanılır…")
             val fallback = runCatching {
                 if (file.length() <= 1_000_000L) {
                     FileInputStream(file).bufferedReader(Charsets.UTF_8).use { it.readText() }
                 } else ""
             }.getOrDefault("")
             if (fallback.isNotBlank()) {
-                return DocxContent(fallback.lines().take(500).map { DocParagraph(text = it) })
+                return DocxContent(fallback.lineSequence().take(500).map { DocParagraph(text = it) }.toList())
             }
         }
 
@@ -88,7 +103,7 @@ object DocxEngine {
         var pageSize = PageSizePreset.A4
 
         var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
+        while (event != XmlPullParser.END_DOCUMENT && paragraphs.size < MAX_PARAGRAPHS) {
             if (event == XmlPullParser.START_TAG) {
                 when (localName(parser.name)) {
                     "tbl" -> {
@@ -113,7 +128,8 @@ object DocxEngine {
                     }
                     "p" -> {
                         val parsedList = parseParagraph(parser, imageRels)
-                        paragraphs.addAll(parsedList)
+                        val remaining = MAX_PARAGRAPHS - paragraphs.size
+                        if (remaining > 0) paragraphs.addAll(parsedList.take(remaining))
                     }
                     "pgSz" -> {
                         val w = attr(parser, "w")?.toIntOrNull()
@@ -255,7 +271,9 @@ object DocxEngine {
                                 )
                             }
                         }
-                        runs.addAll(runResult.runs)
+                        if (runs.size < MAX_RUNS_PER_PARAGRAPH) {
+                            runs.addAll(runResult.runs.take(MAX_RUNS_PER_PARAGRAPH - runs.size))
+                        }
                     }
                     "oMathPara", "oMath" -> {
                         val math = OmmlParser.parseCurrentOmml(parser)
@@ -304,7 +322,7 @@ object DocxEngine {
                         if (type == "page") {
                             if (runs.isEmpty()) pendingPageBreakBefore = true
                             else pendingPageBreakAfter = true
-                        } else {
+                        } else if (runs.size < MAX_RUNS_PER_PARAGRAPH) {
                             runs.add(DocRun("\n"))
                         }
                     }
@@ -535,7 +553,9 @@ object DocxEngine {
                         }
                     }
                 }
-                XmlPullParser.TEXT -> if (inText) sb.append(parser.text.orEmpty())
+                XmlPullParser.TEXT -> if (inText && sb.length < MAX_PARAGRAPH_CHARS) {
+                    sb.append(parser.text.orEmpty().take(MAX_PARAGRAPH_CHARS - sb.length))
+                }
                 XmlPullParser.END_TAG -> when (tag) {
                     "t" -> inText = false
                     "r" -> break
@@ -670,14 +690,16 @@ object DocxEngine {
                                             }
                                             ev3 = parser.next()
                                         }
-                                        cells.add(cellLines.joinToString("\n"))
+                                        if (cells.size < MAX_TABLE_COLS) {
+                                            cells.add(cellLines.joinToString("\n").take(32_768))
+                                        }
                                     }
                                 }
                                 XmlPullParser.END_TAG -> if (t2 == "tr") break
                             }
                             ev2 = parser.next()
                         }
-                        if (cells.isNotEmpty()) rows.add(cells)
+                        if (cells.isNotEmpty() && rows.size < MAX_TABLE_ROWS) rows.add(cells)
                     }
                 }
                 XmlPullParser.END_TAG -> if (tag == "tbl") break
@@ -716,10 +738,11 @@ object DocxEngine {
      * (capped at 8 MB per picture / 32 MB per document with [MAX_IMAGE_BYTES] and
      * [MAX_TOTAL_IMAGE_BYTES] so a hostile archive cannot exhaust RAM).
      */
-    private fun readImageRels(zip: ZipFile): Map<String, DocImage> {
+    private fun readImageRels(zip: ZipFile, onProgress: ((String) -> Unit)? = null): Map<String, DocImage> {
         val relsEntry = zip.getEntry("word/_rels/document.xml.rels") ?: return emptyMap()
         val result = LinkedHashMap<String, DocImage>()
         var totalBytes = 0L
+        var announced = false
         try {
             zip.getInputStream(relsEntry).use { stream ->
                 val parser = createParser(stream)
@@ -735,7 +758,11 @@ object DocxEngine {
                         ) {
                             val normalized = resolveRelsTarget(target)
                             val media = normalized?.let { zip.getEntry(it) }
-                            if (media != null && totalBytes < MAX_TOTAL_IMAGE_BYTES) {
+                            if (media != null && totalBytes < MAX_TOTAL_IMAGE_BYTES && result.size < MAX_IMAGES_PER_DOC) {
+                                if (!announced) {
+                                    announced = true
+                                    onProgress?.invoke("Şəkillər oxunur…")
+                                }
                                 val bytes = readBounded(zip, media, minOf(MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES - totalBytes))
                                 if (bytes.isNotEmpty()) {
                                     totalBytes += bytes.size
@@ -810,7 +837,9 @@ object DocxEngine {
                 while (event != XmlPullParser.END_DOCUMENT) {
                     when (event) {
                         XmlPullParser.START_TAG -> if (localName(parser.name) == "t") inText = true
-                        XmlPullParser.TEXT -> if (inText) sb.append(parser.text.orEmpty())
+                        XmlPullParser.TEXT -> if (inText && sb.length < MAX_HEADER_FOOTER_CHARS) {
+                            sb.append(parser.text.orEmpty().take(MAX_HEADER_FOOTER_CHARS - sb.length))
+                        }
                         XmlPullParser.END_TAG -> if (localName(parser.name) == "t") inText = false
                     }
                     event = parser.next()
@@ -1206,10 +1235,27 @@ object DocxEngine {
 }
 
 object TxtEngine {
-    fun read(file: File): DocxContent {
+    private const val MAX_TXT_BYTES = 2_000_000
+    private const val MAX_TXT_LINES = 20_000
+
+    fun read(file: File, onProgress: ((String) -> Unit)? = null): DocxContent {
         if (!file.exists()) return DocxContent(listOf(DocParagraph(text = "")))
-        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
-        val lines = text.split('\n').ifEmpty { listOf("") }
+        onProgress?.invoke("Mətn faylı oxunur…")
+        val text = runCatching {
+            val length = minOf(file.length().coerceAtLeast(0L), MAX_TXT_BYTES.toLong()).toInt()
+            val bytes = ByteArray(length)
+            FileInputStream(file).use { input ->
+                var offset = 0
+                while (offset < length) {
+                    val read = input.read(bytes, offset, length - offset)
+                    if (read <= 0) break
+                    offset += read
+                }
+                val actual = if (offset == length) bytes else bytes.copyOf(offset)
+                String(actual, Charsets.UTF_8).removePrefix("\uFEFF")
+            }
+        }.getOrDefault("")
+        val lines = text.lineSequence().take(MAX_TXT_LINES).map { it.trimEnd('\r') }.toList().ifEmpty { listOf("") }
         return DocxContent(lines.map { DocParagraph(text = it) })
     }
 

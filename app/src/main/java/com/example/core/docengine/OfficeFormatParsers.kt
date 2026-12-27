@@ -47,24 +47,32 @@ object LowRamHelper {
 object OfficeFormatParsers {
 
     private const val MAX_TEXT_BYTES = 1_500_000 // ~1.5 MB cap for low-RAM stability
+    private const val MAX_LINES = 20_000
+    private const val MAX_RTF_OUTPUT_CHARS = 1_000_000
+    private const val MAX_ODT_PARAGRAPHS = 20_000
+    private const val MAX_ODP_SLIDES = 500
+    private const val MAX_TOKENS = 300
+    private val NUMBERED_LINE_REGEX = Regex("""^\d+\.\s+.*""")
+    private val NUMBERED_PREFIX_REGEX = Regex("""^\d+\.\s+""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     fun readMarkdown(file: File): DocxContent {
         if (!file.exists()) return DocxContent(listOf(DocParagraph(text = "")))
         return try {
             val raw = readCappedText(file)
-            val paragraphs = raw.split('\n').map { line ->
+            val paragraphs = raw.lineSequence().take(MAX_LINES).map { line ->
                 val trimmed = line.trimEnd('\r')
                 when {
                     trimmed.startsWith("## ") -> DocParagraph(text = trimmed.removePrefix("## ").trim(), headingLevel = 2, isBold = true)
                     trimmed.startsWith("# ") -> DocParagraph(text = trimmed.removePrefix("# ").trim(), headingLevel = 1, isBold = true)
                     trimmed.startsWith("- ") || trimmed.startsWith("* ") -> DocParagraph(text = trimmed.drop(2).trim(), isBullet = true)
-                    Regex("""^\d+\.\s+.*""").matches(trimmed) -> DocParagraph(
-                        text = trimmed.replaceFirst(Regex("""^\d+\.\s+"""), ""),
+                    NUMBERED_LINE_REGEX.matches(trimmed) -> DocParagraph(
+                        text = NUMBERED_PREFIX_REGEX.replaceFirst(trimmed, ""),
                         isNumbered = true,
                     )
                     else -> DocParagraph(text = trimmed)
                 }
-            }.ifEmpty { listOf(DocParagraph(text = "")) }
+            }.toList().ifEmpty { listOf(DocParagraph(text = "")) }
             DocxContent(paragraphs)
         } catch (_: Throwable) {
             DocxContent(listOf(DocParagraph(text = "")))
@@ -106,7 +114,7 @@ object OfficeFormatParsers {
         return try {
             val rtf = readCappedText(file, Charsets.ISO_8859_1)
             val plain = stripRtf(rtf)
-            val lines = plain.split('\n').map { DocParagraph(text = it.trimEnd('\r')) }
+            val lines = plain.lineSequence().take(MAX_LINES).map { DocParagraph(text = it.trimEnd('\r')) }.toList()
             DocxContent(lines.ifEmpty { listOf(DocParagraph(text = "")) })
         } catch (_: Throwable) {
             DocxContent(listOf(DocParagraph(text = "RTF faylı oxuna bilmədi.")))
@@ -114,7 +122,7 @@ object OfficeFormatParsers {
     }
 
     private fun stripRtf(input: String): String {
-        val out = StringBuilder(input.length / 2)
+        val out = StringBuilder(minOf(input.length / 2, 256 * 1024))
         val skipDestinations = setOf("fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "xmlnstbl", "theme")
         var i = 0
         var depth = 0
@@ -122,6 +130,7 @@ object OfficeFormatParsers {
         val n = input.length
 
         while (i < n) {
+            if (out.length >= MAX_RTF_OUTPUT_CHARS) break
             val ch = input[i]
             when (ch) {
                 '{' -> {
@@ -240,13 +249,15 @@ object OfficeFormatParsers {
                             XmlPullParser.TEXT -> if (inTextBlock) buf.append(parser.text.orEmpty())
                             XmlPullParser.END_TAG -> if (name == "p" || name == "h") {
                                 if (inTextBlock) {
-                                    paragraphs.add(
-                                        DocParagraph(
-                                            text = buf.toString(),
-                                            headingLevel = headingLevel,
-                                            isBold = headingLevel > 0,
+                                    if (paragraphs.size < MAX_ODT_PARAGRAPHS) {
+                                        paragraphs.add(
+                                            DocParagraph(
+                                                text = buf.toString(),
+                                                headingLevel = headingLevel,
+                                                isBold = headingLevel > 0,
+                                            )
                                         )
-                                    )
+                                    }
                                     inTextBlock = false
                                 }
                             }
@@ -365,18 +376,20 @@ object OfficeFormatParsers {
                             XmlPullParser.END_TAG -> when (name) {
                                 "p" -> if (inP) {
                                     val t = pBuf.toString().trim()
-                                    if (t.isNotEmpty()) pageTexts.add(t)
+                                    if (t.isNotEmpty() && pageTexts.size < 200) pageTexts.add(t.take(32_768))
                                     inP = false
                                 }
                                 "page" -> if (inPage) {
-                                    val idx = slides.size
-                                    slides.add(
-                                        SlideItem(
-                                            title = pageTexts.firstOrNull() ?: "Slayd ${idx + 1}",
-                                            body = pageTexts.drop(1).joinToString("\n"),
-                                            palette = SlidePalette.entries[idx % SlidePalette.entries.size],
+                                    if (slides.size < MAX_ODP_SLIDES) {
+                                        val idx = slides.size
+                                        slides.add(
+                                            SlideItem(
+                                                title = pageTexts.firstOrNull() ?: "Slayd ${idx + 1}",
+                                                body = pageTexts.drop(1).joinToString("\n").take(32_768),
+                                                palette = SlidePalette.entries[idx % SlidePalette.entries.size],
+                                            )
                                         )
-                                    )
+                                    }
                                     inPage = false
                                 }
                             }
@@ -463,15 +476,15 @@ object OfficeFormatParsers {
         val results = mutableListOf<String>()
         val sb = StringBuilder()
         var i = 0
-        while (i < raw.length && results.size < 300) {
+        while (i < raw.length && results.size < MAX_TOKENS) {
             val c = raw[i]
             val printable = c == ' ' || c == '\t' || c.isLetterOrDigit() ||
                 c in ".,;:!?()-–—\"'/%+=@#№€$₼" ||
                 c in "əƏğĞşŞçÇöÖüÜıİ"
             if (printable) {
-                sb.append(c)
+                if (sb.length < 4000) sb.append(c)
             } else {
-                val token = sb.toString().replace(Regex("\\s+"), " ").trim()
+                val token = WHITESPACE_REGEX.replace(sb.toString(), " ").trim()
                 if (token.length >= 6 && token.any { it.isLetter() } && !token.contains("Microsoft") && !token.startsWith("Normal.dot")) {
                     results.add(token)
                 }
@@ -479,8 +492,8 @@ object OfficeFormatParsers {
             }
             i++
         }
-        val tail = sb.toString().trim()
-        if (tail.length >= 6 && tail.any { it.isLetter() }) results.add(tail)
+        val tail = WHITESPACE_REGEX.replace(sb.toString(), " ").trim()
+        if (tail.length >= 6 && tail.any { it.isLetter() } && results.size < MAX_TOKENS) results.add(tail)
         return results.distinct()
     }
 
