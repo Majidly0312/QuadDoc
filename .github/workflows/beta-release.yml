@@ -20,7 +20,7 @@ jobs:
   build-and-release:
     name: Build Beta APK & Publish Release
     runs-on: ubuntu-latest
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
 
     steps:
       - name: Checkout repository
@@ -28,17 +28,37 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Compute Beta version
+      - name: Install Android SDK 37 & Build Tools
+        shell: bash
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_DIR" ]; then
+            echo "ERROR: ANDROID_HOME / ANDROID_SDK_ROOT is not set"
+            exit 1
+          fi
+          SDKMANAGER="$(which sdkmanager 2>/dev/null || echo "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager")"
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+
+          "$SDKMANAGER" --install "platform-tools" "build-tools;37.0.0"
+          if ! "$SDKMANAGER" --install "platforms;android-37.0"; then
+            echo "platforms;android-37.0 not found, trying platforms;android-37..."
+            "$SDKMANAGER" --install "platforms;android-37"
+          fi
+
+      - name: Compute Beta version & release notes
         id: version
         shell: bash
         run: |
@@ -54,14 +74,22 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "commit_msg=${COMMIT_MSG}" >> "$GITHUB_OUTPUT"
+
+          cat <<EOF > release-notes.md
+          ## QuadDoc Beta — \`${VERSION_NAME}\`
+
+          - **Mərhələ:** Beta (sınaq buraxılışı)
+          - **Commit:** \`${SHORT_SHA}\` — ${COMMIT_MSG}
+          - **Sürüm kodu (\`versionCode\`):** \`${VERSION_CODE}\`
+
+          Aşağıdakı \`QuadDoc-${VERSION_NAME}.apk\` faylını Android cihazınıza yükləyib sınaqdan keçirə bilərsiniz.
+          EOF
 
       - name: Restore debug keystore
         shell: bash
         run: |
           if [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           else
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -79,7 +107,7 @@ jobs:
 
       - name: Build Beta APK
         run: |
-          ./gradlew assembleDebug --no-daemon \
+          ./gradlew assembleDebug --no-daemon --stacktrace \
             -PversionName="${{ steps.version.outputs.version_name }}" \
             -PversionCode="${{ steps.version.outputs.version_code }}"
 
@@ -91,21 +119,25 @@ jobs:
             "release-assets/QuadDoc-${{ steps.version.outputs.version_name }}.apk"
 
       - name: Create GitHub Beta Pre-release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag_name }}
-          name: "QuadDoc ${{ steps.version.outputs.tag_name }} (Beta)"
-          prerelease: true
-          make_latest: "false"
-          generate_release_notes: true
-          target_commitish: ${{ github.sha }}
-          body: |
-            ## QuadDoc Beta — `${{ steps.version.outputs.version_name }}`
-
-            - **Mərhələ:** Beta (sınaq buraxılışı)
-            - **Commit:** `${{ steps.version.outputs.short_sha }}` — ${{ steps.version.outputs.commit_msg }}
-            - **Sürüm kodu (`versionCode`):** `${{ steps.version.outputs.version_code }}`
-
-            Aşağıdakı `QuadDoc-${{ steps.version.outputs.version_name }}.apk` faylını Android cihazınıza yükləyib sınaqdan keçirə bilərsiniz.
-          files: |
-            release-assets/QuadDoc-${{ steps.version.outputs.version_name }}.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          APK_PATH="release-assets/QuadDoc-${VERSION_NAME}.apk"
+          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$APK_PATH" --clobber
+            gh release edit "$TAG_NAME" \
+              --title "QuadDoc ${TAG_NAME} (Beta)" \
+              --notes-file release-notes.md \
+              --prerelease
+          else
+            gh release create "$TAG_NAME" "$APK_PATH" \
+              --target "$TARGET_SHA" \
+              --title "QuadDoc ${TAG_NAME} (Beta)" \
+              --notes-file release-notes.md \
+              --prerelease \
+              --latest=false
+          fi
