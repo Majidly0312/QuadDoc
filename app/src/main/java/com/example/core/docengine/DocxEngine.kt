@@ -19,6 +19,7 @@ import java.util.zip.ZipOutputStream
  * - Full Office MathML (OMML: m:oMath / m:oMathPara) including matrices, determinants, fractions,
  *   radicals, n-ary sums/integrals, superscripts/subscripts, accents, and delimiters
  * - Real bordered tables (w:tbl / w:tr / w:tc) with header shading
+ * - Inline pictures (w:drawing / wp:inline / a:blip) stored as real word/media parts
  * - Explicit page breaks (w:br w:type="page" / w:lastRenderedPageBreak)
  * - Headings H1/H2/H3, alignment, bullet & numbered lists, indentation
  * - Headers, footers, and A4/Letter page sizes
@@ -55,9 +56,10 @@ object DocxEngine {
 
                 val headerText = readSimplePartText(zip, "word/header1.xml")
                 val footerText = readSimplePartText(zip, "word/footer1.xml")
+                val imageRels = readImageRels(zip)
 
                 val parsed = zip.getInputStream(entry).use { stream ->
-                    parseDocumentXml(stream)
+                    parseDocumentXml(stream, imageRels)
                 }
                 return parsed.copy(
                     headerText = headerText.ifBlank { parsed.headerText },
@@ -78,7 +80,9 @@ object DocxEngine {
         return DocxContent(listOf(DocParagraph(text = "")))
     }
 
-    fun parseDocumentXml(stream: InputStream): DocxContent {
+    fun parseDocumentXml(stream: InputStream): DocxContent = parseDocumentXml(stream, emptyMap())
+
+    fun parseDocumentXml(stream: InputStream, imageRels: Map<String, DocImage>): DocxContent {
         val parser = createParser(stream)
         val paragraphs = mutableListOf<DocParagraph>()
         var pageSize = PageSizePreset.A4
@@ -108,7 +112,7 @@ object DocxEngine {
                         }
                     }
                     "p" -> {
-                        val parsedList = parseParagraph(parser)
+                        val parsedList = parseParagraph(parser, imageRels)
                         paragraphs.addAll(parsedList)
                     }
                     "pgSz" -> {
@@ -126,7 +130,10 @@ object DocxEngine {
         )
     }
 
-    private fun parseParagraph(parser: XmlPullParser): List<DocParagraph> {
+    private fun parseParagraph(
+        parser: XmlPullParser,
+        imageRels: Map<String, DocImage> = emptyMap(),
+    ): List<DocParagraph> {
         val emitted = mutableListOf<DocParagraph>()
         val runs = mutableListOf<DocRun>()
 
@@ -212,9 +219,42 @@ object DocxEngine {
                         }
                     }
                     "r" -> {
-                        val runResult = parseRun(parser)
+                        val runResult = parseRun(parser, imageRels)
                         if (runResult.hasPageBreakBefore) pendingPageBreakBefore = true
                         if (runResult.hasPageBreakAfter) pendingPageBreakAfter = true
+                        if (runResult.images.isNotEmpty()) {
+                            // Flush any text that preceded the picture into its own paragraph, then
+                            // emit each picture as a block so the editor / PDF export can size it.
+                            if (runs.any { it.text.isNotBlank() }) {
+                                emitted.add(
+                                    buildParagraphFromRuns(
+                                        runs = runs.toList(),
+                                        heading = heading,
+                                        align = align,
+                                        isBullet = isBullet,
+                                        isNumbered = isNumbered,
+                                        indentLevel = indentLevel,
+                                        fallbackBold = pBold,
+                                        fallbackItalic = pItalic,
+                                        fallbackUnderline = pUnderline,
+                                        fallbackStrike = pStrike,
+                                        fallbackColor = pColor,
+                                        fallbackHighlight = pHighlight,
+                                        fallbackSize = pSize,
+                                        fallbackFont = pFont,
+                                    )
+                                )
+                                runs.clear()
+                            }
+                            runResult.images.forEach { img ->
+                                emitted.add(
+                                    DocParagraph(
+                                        image = img,
+                                        alignment = if (align == ParagraphAlignment.LEFT) ParagraphAlignment.CENTER else align,
+                                    )
+                                )
+                            }
+                        }
                         runs.addAll(runResult.runs)
                     }
                     "oMathPara", "oMath" -> {
@@ -358,7 +398,14 @@ object DocxEngine {
         val runs: List<DocRun>,
         val hasPageBreakBefore: Boolean = false,
         val hasPageBreakAfter: Boolean = false,
+        val images: List<DocImage> = emptyList(),
     )
+
+    private const val EMU_PER_PX = 9525L
+    /** 5.5 inches — the widest a picture can be inside A4/Letter with 2 cm margins. */
+    private const val MAX_IMAGE_WIDTH_EMU = 5029200L
+    private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
+    private const val MAX_TOTAL_IMAGE_BYTES = 32L * 1024L * 1024L
 
     private fun parseRunProps(parser: XmlPullParser): RunParseProps {
         var bold = false
@@ -438,12 +485,18 @@ object DocxEngine {
         )
     }
 
-    private fun parseRun(parser: XmlPullParser): ParsedRunResult {
+    private fun parseRun(
+        parser: XmlPullParser,
+        imageRels: Map<String, DocImage> = emptyMap(),
+    ): ParsedRunResult {
         var props = RunParseProps()
         val sb = StringBuilder()
         var pbBefore = false
         var pbAfter = false
         var inText = false
+        var extentCx: Long? = null
+        var extentCy: Long? = null
+        val embeddedRelIds = mutableListOf<String>()
 
         var event = parser.next()
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -461,6 +514,18 @@ object DocxEngine {
                         }
                     }
                     "lastRenderedPageBreak" -> if (sb.isEmpty()) pbBefore = true
+                    "extent" -> {
+                        // DrawingML <wp:extent cx="..." cy="..."/> uses EMU (914400 per inch).
+                        attr(parser, "cx")?.toLongOrNull()?.let { if (it > 0) extentCx = it }
+                        attr(parser, "cy")?.toLongOrNull()?.let { if (it > 0) extentCy = it }
+                    }
+                    "blip" -> {
+                        // <a:blip r:embed="rIdN"/> points at an image relationship.
+                        val embed = attr(parser, "embed") ?: attr(parser, "link")
+                        if (!embed.isNullOrBlank() && embed !in embeddedRelIds) {
+                            embeddedRelIds.add(embed)
+                        }
+                    }
                     "sym" -> {
                         val chHex = attr(parser, "char")
                         val code = chHex?.toIntOrNull(16)
@@ -479,6 +544,14 @@ object DocxEngine {
             event = parser.next()
         }
 
+        val images = if (embeddedRelIds.isEmpty()) emptyList() else embeddedRelIds.mapNotNull { relId ->
+            val img = imageRels[relId] ?: return@mapNotNull null
+            img.copy(
+                widthPx = ((extentCx ?: (img.widthPx * EMU_PER_PX)) / EMU_PER_PX).toInt().coerceAtLeast(16),
+                heightPx = ((extentCy ?: (img.heightPx * EMU_PER_PX)) / EMU_PER_PX).toInt().coerceAtLeast(16),
+            )
+        }
+
         val text = sb.toString()
         val runList = if (text.isEmpty()) emptyList() else listOf(
             DocRun(
@@ -495,7 +568,7 @@ object DocxEngine {
                 fontFamily = props.fontFamily,
             )
         )
-        return ParsedRunResult(runList, pbBefore, pbAfter)
+        return ParsedRunResult(runList, pbBefore, pbAfter, images)
     }
 
     private fun buildParagraphFromRuns(
@@ -614,6 +687,118 @@ object DocxEngine {
         return DocTable(rows = rows, headerColorHex = headerColor, hasHeaderRow = rows.size > 1)
     }
 
+    private fun mimeFromFileName(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "webp" -> "image/webp"
+        else -> "image/jpeg"
+    }
+
+    private fun extensionForImage(img: DocImage): String = when (img.mimeType.lowercase()) {
+        "image/png" -> "png"
+        "image/gif" -> "gif"
+        "image/bmp" -> "bmp"
+        "image/webp" -> "webp"
+        else -> "jpeg"
+    }
+
+    private fun contentTypeForExtension(ext: String): String = when (ext) {
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "webp" -> "image/webp"
+        else -> "image/jpeg"
+    }
+
+    /**
+     * Reads `word/_rels/document.xml.rels` and loads every embedded image part into memory
+     * (capped at 8 MB per picture / 32 MB per document with [MAX_IMAGE_BYTES] and
+     * [MAX_TOTAL_IMAGE_BYTES] so a hostile archive cannot exhaust RAM).
+     */
+    private fun readImageRels(zip: ZipFile): Map<String, DocImage> {
+        val relsEntry = zip.getEntry("word/_rels/document.xml.rels") ?: return emptyMap()
+        val result = LinkedHashMap<String, DocImage>()
+        var totalBytes = 0L
+        try {
+            zip.getInputStream(relsEntry).use { stream ->
+                val parser = createParser(stream)
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG && localName(parser.name) == "Relationship") {
+                        val type = attr(parser, "Type").orEmpty()
+                        val targetMode = attr(parser, "TargetMode").orEmpty()
+                        val target = attr(parser, "Target").orEmpty()
+                        val id = attr(parser, "Id").orEmpty()
+                        if (id.isNotEmpty() && type.endsWith("/image") &&
+                            !targetMode.equals("External", ignoreCase = true) && target.isNotBlank()
+                        ) {
+                            val normalized = resolveRelsTarget(target)
+                            val media = normalized?.let { zip.getEntry(it) }
+                            if (media != null && totalBytes < MAX_TOTAL_IMAGE_BYTES) {
+                                val bytes = readBounded(zip, media, minOf(MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES - totalBytes))
+                                if (bytes.isNotEmpty()) {
+                                    totalBytes += bytes.size
+                                    result[id] = DocImage(
+                                        bytes = bytes,
+                                        widthPx = 480,
+                                        heightPx = 320,
+                                        mimeType = mimeFromFileName(normalized.orEmpty()),
+                                        name = normalized.orEmpty().substringAfterLast('/'),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    event = parser.next()
+                }
+            }
+        } catch (_: Throwable) {
+            // Corrupt relationships must never break opening the text of the document.
+        }
+        return result
+    }
+
+    /**
+     * Resolves a relationship target (relative to `word/`) into a ZIP entry name.
+     * Handles leading `/word/...`, `media/...`, and `../media/...` forms, and rejects
+     * anything that escapes the package root.
+     */
+    private fun resolveRelsTarget(target: String): String? {
+        val cleaned = target.replace('\\', '/').trim()
+        if (cleaned.isEmpty() || cleaned.startsWith("http:", true) || cleaned.startsWith("https:", true)) {
+            return null
+        }
+        val raw = if (cleaned.startsWith("/")) cleaned.trimStart('/') else "word/$cleaned"
+        val parts = ArrayDeque<String>()
+        for (segment in raw.split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (parts.isNotEmpty()) parts.removeLast() else return null
+                else -> parts.addLast(segment)
+            }
+        }
+        return parts.joinToString("/").takeIf { it.isNotEmpty() }
+    }
+
+    /** Reads at most [limit] bytes from [entry] so a zip bomb cannot exhaust memory. */
+    private fun readBounded(zip: ZipFile, entry: ZipEntry, limit: Long): ByteArray {
+        if (limit <= 0) return ByteArray(0)
+        return zip.getInputStream(entry).use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > limit) return ByteArray(0)
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+    }
+
     private fun readSimplePartText(zip: ZipFile, entryName: String): String {
         val entry = zip.getEntry(entryName) ?: return ""
         return runCatching {
@@ -666,11 +851,31 @@ object DocxEngine {
 
     fun write(file: File, content: DocxContent) {
         file.parentFile?.mkdirs()
+
+        // Register each distinct picture once. rId1..rId2 are styles/numbering, rId3/rId4 are
+        // reserved for header/footer, so image relationships start at rId5.
+        val imageRegistry = mutableListOf<DocImage>()
+        val imageIds = java.util.IdentityHashMap<DocImage, Int>()
+        fun registerImage(img: DocImage): Int {
+            imageIds[img]?.let { return it }
+            imageRegistry.add(img)
+            val idx = imageRegistry.size
+            imageIds[img] = idx
+            return idx
+        }
+        var nextDrawingId = 100
+
         val bodyXml = buildString {
             for (p in content.paragraphs) {
                 when {
                     p.isPageBreak -> {
                         append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
+                    }
+                    p.image != null -> {
+                        val img = p.image!!
+                        val idx = registerImage(img)
+                        nextDrawingId++
+                        append(serializeImageParagraph(p, img, "rId${4 + idx}", idx, nextDrawingId))
                     }
                     p.table != null -> {
                         append(serializeTable(p.table))
@@ -696,7 +901,9 @@ object DocxEngine {
         val documentXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
   <w:body>
     $bodyXml
     <w:sectPr>
@@ -722,6 +929,9 @@ object DocxEngine {
             if (content.footerText.isNotBlank()) {
                 append("""<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>""")
             }
+            imageRegistry.map { extensionForImage(it) }.distinct().forEach { ext ->
+                append("""<Default Extension="$ext" ContentType="${contentTypeForExtension(ext)}"/>""")
+            }
             append("</Types>")
         }
 
@@ -740,6 +950,10 @@ object DocxEngine {
             }
             if (content.footerText.isNotBlank()) {
                 append("""<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>""")
+            }
+            imageRegistry.forEachIndexed { i, img ->
+                val ext = extensionForImage(img)
+                append("""<Relationship Id="rId${5 + i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.$ext"/>""")
             }
             append("</Relationships>")
         }
@@ -812,6 +1026,56 @@ object DocxEngine {
                     """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t xml:space="preserve">${xmlEscape(content.footerText)}</w:t></w:r></w:p></w:ftr>"""
                 )
             }
+            imageRegistry.forEachIndexed { i, img ->
+                val entry = ZipEntry("word/media/image${i + 1}.${extensionForImage(img)}")
+                zip.putNextEntry(entry)
+                zip.write(img.bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    /**
+     * Serializes one picture paragraph as DrawingML `<w:drawing><wp:inline>` with the real
+     * relationship id of its picture part under `word/media/`. Oversized pictures are scaled down to the
+     * printable text width while keeping their aspect ratio.
+     */
+    private fun serializeImageParagraph(
+        p: DocParagraph,
+        img: DocImage,
+        relId: String,
+        imageIdx: Int,
+        drawingId: Int,
+    ): String {
+        var cx = img.safeWidthPx.toLong() * EMU_PER_PX
+        var cy = img.safeHeightPx.toLong() * EMU_PER_PX
+        if (cx > MAX_IMAGE_WIDTH_EMU) {
+            val ratio = MAX_IMAGE_WIDTH_EMU.toDouble() / cx.toDouble()
+            cx = MAX_IMAGE_WIDTH_EMU
+            cy = (cy * ratio).toLong().coerceAtLeast(EMU_PER_PX)
+        }
+        val jc = when (p.alignment) {
+            ParagraphAlignment.CENTER -> "<w:jc w:val=\"center\"/>"
+            ParagraphAlignment.RIGHT -> "<w:jc w:val=\"right\"/>"
+            else -> ""
+        }
+        val pPr = if (jc.isNotEmpty()) "<w:pPr>$jc</w:pPr>" else ""
+        val picName = xmlEscape(img.name.ifBlank { "image$imageIdx" })
+        return buildString {
+            append("<w:p>$pPr<w:r><w:drawing>")
+            append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+            append("<wp:extent cx=\"$cx\" cy=\"$cy\"/>")
+            append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
+            append("<wp:docPr id=\"$drawingId\" name=\"Picture $imageIdx\"/>")
+            append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
+            append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
+            append("<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
+            append("<pic:nvPicPr><pic:cNvPr id=\"0\" name=\"$picName\"/><pic:cNvPicPr/></pic:nvPicPr>")
+            append("<pic:blipFill><a:blip r:embed=\"$relId\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+            append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm>")
+            append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
+            append("</pic:pic></a:graphicData></a:graphic>")
+            append("</wp:inline></w:drawing></w:r></w:p>")
         }
     }
 

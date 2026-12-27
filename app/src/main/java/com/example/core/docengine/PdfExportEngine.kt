@@ -1,6 +1,7 @@
 package com.example.core.docengine
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -149,6 +150,39 @@ object PdfExportEngine {
                 if (y + estH > pageH - marginBottom && y > marginTop) nextPage()
                 drawMathBlockOnPdf(canvas, p.mathNode, pageW / 2f, y + 6f, usableWidth.toFloat())
                 y += estH + 8f
+                continue
+            }
+
+            // Real embedded picture rendering (keeps aspect ratio, fits printable area)
+            if (p.image != null) {
+                numberedCounter = 0
+                val img = p.image
+                val bmp = runCatching {
+                    BitmapFactory.decodeByteArray(img.bytes, 0, img.bytes.size)
+                }.getOrNull()
+                if (bmp != null) {
+                    val maxW = usableWidth.toFloat()
+                    val maxH = (pageH - marginTop - marginBottom - 12f).coerceAtLeast(80f)
+                    val scale = minOf(maxW / bmp.width.toFloat(), maxH / bmp.height.toFloat())
+                    val drawW = bmp.width * scale
+                    val drawH = bmp.height * scale
+                    if (y + drawH > pageH - marginBottom && y > marginTop) nextPage()
+                    val left = when (p.alignment) {
+                        ParagraphAlignment.CENTER -> marginX + (usableWidth - drawW) / 2f
+                        ParagraphAlignment.RIGHT -> marginX + usableWidth - drawW
+                        else -> marginX
+                    }
+                    canvas.drawBitmap(
+                        bmp,
+                        null,
+                        RectF(left, y, left + drawW, y + drawH),
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+                    )
+                    y += drawH + 10f
+                    bmp.recycle()
+                } else {
+                    y += 10f
+                }
                 continue
             }
 

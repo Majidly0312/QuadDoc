@@ -57,6 +57,24 @@ data class DocTable(
     }
 }
 
+/**
+ * An inline picture embedded in a Word document paragraph.
+ *
+ * The raw encoded bytes (PNG/JPEG/...) travel with the [DocxContent] so that saving writes a real
+ * media part under `word/media/` and PDF export / on-screen rendering can decode the exact same image.
+ * [widthPx] / [heightPx] are the layout size in CSS pixels (96 DPI); DOCX stores them as EMU.
+ */
+data class DocImage(
+    val bytes: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int,
+    val mimeType: String = "image/jpeg",
+    val name: String = "image",
+) {
+    val safeWidthPx: Int get() = widthPx.coerceIn(16, 4096)
+    val safeHeightPx: Int get() = heightPx.coerceIn(16, 4096)
+}
+
 data class DocParagraph(
     val id: Long = nextId(),
     val text: String = "",
@@ -78,15 +96,17 @@ data class DocParagraph(
     val table: DocTable? = null,
     val mathNode: MathNode? = null,
     val mathRaw: String? = null,
+    val image: DocImage? = null,
     val isPageBreak: Boolean = false,
     val indentLevel: Int = 0, // 0..4
     val spaceAfterDp: Int = 6,
 ) {
-    val isSpecialBlock: Boolean get() = table != null || mathNode != null || isPageBreak
+    val isSpecialBlock: Boolean get() = table != null || mathNode != null || image != null || isPageBreak
 
     fun effectiveText(): String = when {
         mathNode != null -> mathNode.toReadableText()
         table != null -> table.rows.joinToString("\n") { it.joinToString(" | ") }
+        image != null -> "[Şəkil]"
         runs.isNotEmpty() && text.isEmpty() -> runs.joinToString("") { it.text }
         else -> text
     }
@@ -134,6 +154,10 @@ data class DocxContent(
                     num = 0
                     p.table.rows.joinToString("\n") { it.joinToString("\t") }
                 }
+                p.image != null -> {
+                    num = 0
+                    "[Şəkil]"
+                }
                 p.isNumbered && p.effectiveText().isNotBlank() -> {
                     num++
                     "$num. ${p.effectiveText()}"
@@ -171,6 +195,11 @@ data class DocxContent(
 
             val weight = when {
                 p.table != null -> (p.table.rowCount.coerceAtLeast(1) * 2.1f) + 1.2f
+                p.image != null -> {
+                    // A4 text column is ~700pt tall; an image pixel maps to 0.75pt and a body line
+                    // is ~20.6pt, so heightPx / 27.5 estimates how many lines the picture occupies.
+                    (p.image.safeHeightPx / 27.5f + 1.2f).coerceIn(2.2f, maxUnits)
+                }
                 p.mathNode != null -> when (p.mathNode) {
                     is MathNode.Matrix -> (p.mathNode.rows.size.coerceAtLeast(2) * 1.85f) + 1.2f
                     is MathNode.Fraction, is MathNode.Nary -> 3.0f
@@ -207,11 +236,13 @@ data class DocxContent(
 
     fun wordCount(): Int = paragraphs
         .sumOf { p ->
-            if (p.isPageBreak) 0
+            if (p.isPageBreak || p.image != null) 0
             else p.effectiveText().trim().split(Regex("\\s+")).count { it.isNotBlank() }
         }
 
-    fun charCount(): Int = paragraphs.sumOf { if (it.isPageBreak) 0 else it.effectiveText().length }
+    fun charCount(): Int = paragraphs.sumOf {
+        if (it.isPageBreak || it.image != null) 0 else it.effectiveText().length
+    }
 
     fun stats(): DocumentStats {
         val words = wordCount()

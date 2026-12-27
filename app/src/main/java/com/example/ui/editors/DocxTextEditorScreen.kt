@@ -1,7 +1,14 @@
 package com.example.ui.editors
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,6 +46,7 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -107,7 +116,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -122,6 +134,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.docengine.DocImage
 import com.example.core.docengine.DocParagraph
 import com.example.core.docengine.DocRun
 import com.example.core.docengine.DocTable
@@ -138,6 +151,7 @@ import com.example.ui.theme.NavyBrand
 import com.example.ui.theme.TealMint
 import com.example.ui.theme.resolveDocFontFamily
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -296,6 +310,18 @@ fun DocxTextEditorScreen(
             else -> p.text.uppercase()
         }
         updateParagraph(safeIndex) { it.copy(text = next, runs = emptyList()) }
+    }
+
+    // Native photo picker (no storage permissions needed): decodes, downsizes and embeds the
+    // picture as a real DOCX image part right after the paragraph that is currently selected.
+    val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val picked = loadDocImage(context, uri)
+            if (picked != null) {
+                insertBlockAfter(DocParagraph(image = picked, alignment = ParagraphAlignment.CENTER))
+            }
+        }
     }
 
     val handleBack = {
@@ -723,6 +749,9 @@ fun DocxTextEditorScreen(
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                RibbonActionPill(Icons.Outlined.AddPhotoAlternate, "Şəkil") {
+                                    imagePicker.launch("image/*")
+                                }
                                 RibbonActionPill(Icons.Outlined.Functions, "Matris / Düstur", badgePro = !isProActive) {
                                     onRequestPremiumAction(PremiumFeature.MATH_BUILDER) {
                                         mathBuilderTargetIdx = null
@@ -1011,7 +1040,83 @@ fun DocxTextEditorScreen(
                                             return@forEach
                                         }
 
-                                        // 3) Text Paragraph (with real inline DocRun styling + Noto fonts!)
+                                        // 3) Embedded Picture Block (decoded from the DOCX media bytes)
+                                        if (para.image != null) {
+                                            numCounter = 0
+                                            val img = para.image
+                                            val bitmap = remember(img) {
+                                                runCatching {
+                                                    BitmapFactory.decodeByteArray(img.bytes, 0, img.bytes.size)?.asImageBitmap()
+                                                }.getOrNull()
+                                            }
+                                            val imgAlign = when (para.alignment) {
+                                                ParagraphAlignment.CENTER -> Alignment.Center
+                                                ParagraphAlignment.RIGHT -> Alignment.CenterEnd
+                                                else -> Alignment.CenterStart
+                                            }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable(enabled = !readOnly) { activeIndex = idx },
+                                                color = if (isFocused) TealMint.copy(alpha = 0.08f) else Color.Transparent,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isFocused) TealMint.copy(alpha = 0.65f)
+                                                    else paperTheme.muted.copy(alpha = 0.18f),
+                                                ),
+                                                shape = RoundedCornerShape(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(6.dp),
+                                                ) {
+                                                    if (bitmap != null) {
+                                                        Image(
+                                                            bitmap = bitmap,
+                                                            contentDescription = "Sənəd şəkli",
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp, max = 340.dp)
+                                                                .align(imgAlign),
+                                                            contentScale = ContentScale.Fit,
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = "[Şəkil açılmadı]",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = paperTheme.muted,
+                                                            modifier = Modifier.padding(12.dp),
+                                                        )
+                                                    }
+                                                    if (isFocused && !readOnly && content.paragraphs.size > 1) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                val updated = content.paragraphs.toMutableList()
+                                                                updated.removeAt(idx)
+                                                                pushChange(content.copy(paragraphs = updated))
+                                                                activeIndex = (idx - 1).coerceAtLeast(0)
+                                                            },
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .size(30.dp)
+                                                                .background(paperTheme.bg.copy(alpha = 0.88f), CircleShape),
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Outlined.DeleteOutline,
+                                                                contentDescription = "Şəkli sil",
+                                                                tint = paperTheme.muted,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            return@forEach
+                                        }
+
+                                        // 4) Text Paragraph (with real inline DocRun styling + Noto fonts!)
                                         val prefix = when {
                                             para.isNumbered && para.effectiveText().isNotBlank() -> {
                                                 numCounter++
@@ -1644,4 +1749,65 @@ private fun FindReplaceDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Ləğv et") } },
     )
+}
+
+/**
+ * Loads a user-picked picture and prepares it for embedding into a DOCX file.
+ *
+ * The bitmap is decoded with a bounds-only first pass, downscaled so its longest edge is at
+ * most [MAX_DOC_IMAGE_EDGE] pixels (keeps documents small and saves memory on low-end phones),
+ * and re-encoded as PNG when it has transparency or JPEG otherwise.
+ */
+private fun loadDocImage(context: Context, uri: Uri): DocImage? {
+    return runCatching {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (
+            (bounds.outWidth / sample) > MAX_DOC_IMAGE_EDGE ||
+            (bounds.outHeight / sample) > MAX_DOC_IMAGE_EDGE
+        ) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return null
+
+        val largest = maxOf(bitmap.width, bitmap.height)
+        if (largest > MAX_DOC_IMAGE_EDGE) {
+            val scale = MAX_DOC_IMAGE_EDGE.toFloat() / largest.toFloat()
+            val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+            if (scaled !== bitmap) bitmap.recycle()
+            return encodeDocImage(scaled)
+        }
+        encodeDocImage(bitmap)
+    }.getOrNull()
+}
+
+private const val MAX_DOC_IMAGE_EDGE = 1600
+
+private fun encodeDocImage(bitmap: Bitmap): DocImage? {
+    return runCatching {
+        val hasAlpha = bitmap.hasAlpha()
+        val format = if (hasAlpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val out = ByteArrayOutputStream()
+        bitmap.compress(format, 88, out)
+        val bytes = out.toByteArray()
+        if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) return null
+        DocImage(
+            bytes = bytes,
+            widthPx = bitmap.width,
+            heightPx = bitmap.height,
+            mimeType = if (hasAlpha) "image/png" else "image/jpeg",
+            name = if (hasAlpha) "photo.png" else "photo.jpg",
+        )
+    }.getOrNull()
 }

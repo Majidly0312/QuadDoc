@@ -218,4 +218,76 @@ class QuadDocRobolectricTest {
 
         plain.delete(); enc.delete(); decOk.delete(); decFail.delete()
     }
+
+    @Test
+    fun `docx embedded images round trip as real word media parts`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(ctx.cacheDir, "test_image_roundtrip.docx")
+        // Valid 1x1 PNG.
+        val png = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        val image = com.example.core.docengine.DocImage(
+            bytes = png,
+            widthPx = 320,
+            heightPx = 180,
+            mimeType = "image/png",
+            name = "diaqram.png",
+        )
+        val original = DocxContent(
+            paragraphs = listOf(
+                DocParagraph(text = "Şəkildən əvvəl"),
+                DocParagraph(image = image, alignment = com.example.core.docengine.ParagraphAlignment.CENTER),
+                DocParagraph(text = "Şəkildən sonra"),
+            ),
+        )
+
+        DocxEngine.write(file, original)
+
+        java.util.zip.ZipFile(file).use { zip ->
+            assertNotNull("Expected word/media/image1.png", zip.getEntry("word/media/image1.png"))
+            val rels = zip.getInputStream(zip.getEntry("word/_rels/document.xml.rels"))
+                .bufferedReader().use { it.readText() }
+            assertTrue("Expected image relationship", rels.contains("relationships/image"))
+            assertTrue("Expected media/image1.png target", rels.contains("Target=\"media/image1.png\""))
+            val docXml = zip.getInputStream(zip.getEntry("word/document.xml"))
+                .bufferedReader().use { it.readText() }
+            assertTrue("Expected inline drawing", docXml.contains("<wp:inline"))
+            assertTrue("Expected r:embed reference", docXml.contains("r:embed=\"rId5\""))
+        }
+
+        val readBack = DocxEngine.read(file)
+        val imgPara = readBack.paragraphs.firstOrNull { it.image != null }
+        assertNotNull("Expected the picture to be read back", imgPara)
+        val img = imgPara!!.image!!
+        assertTrue("Image bytes should survive the round trip", img.bytes.contentEquals(png))
+        assertEquals(320, img.widthPx)
+        assertEquals(180, img.heightPx)
+        assertEquals("image/png", img.mimeType)
+
+        // Surrounding text paragraphs must survive alongside the picture.
+        assertTrue(readBack.paragraphs.any { it.text.contains("Şəkildən əvvəl") })
+        assertTrue(readBack.paragraphs.any { it.text.contains("Şəkildən sonra") })
+        // Pictures should not be counted as words/characters in document statistics.
+        assertEquals(4, readBack.wordCount())
+
+        file.delete()
+    }
+
+    @Test
+    fun `docx writer keeps repeated image references valid`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val file = File(ctx.cacheDir, "test_image_dedupe.docx")
+        val png = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        val image = com.example.core.docengine.DocImage(bytes = png, widthPx = 100, heightPx = 100, mimeType = "image/png")
+        DocxEngine.write(
+            file,
+            DocxContent(paragraphs = listOf(DocParagraph(image = image), DocParagraph(image = image))),
+        )
+        val readBack = DocxEngine.read(file)
+        assertEquals(2, readBack.paragraphs.count { it.image != null })
+        file.delete()
+    }
 }
