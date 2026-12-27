@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,13 +83,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.docengine.ChartSeries
+import com.example.core.docengine.FormulaEvaluator
 import com.example.core.docengine.SpreadsheetData
 import com.example.core.model.DocFormat
 import com.example.data.local.DocumentEntity
-import com.example.ui.components.FormatPillBadge
 import com.example.ui.components.parseHexSafe
 
-private val HEADER_COLORS = listOf("059669", "1D4ED8", "D97706", "DC2626", "4F46E5", "0F172A")
+private val HEADER_COLORS = listOf("1FA34F", "116A32", "2563EB", "E05334", "E03A3A", "1B2321")
+
+private enum class ExcelRibbonTab(val labelAz: String) {
+    HOME("Əsas"),
+    FORMULA("Formula"),
+    DATA("Verilən"),
+    VIEW("Görünüş"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,102 +114,84 @@ fun SpreadsheetEditorScreen(
 ) {
     val format = DocFormat.fromExtension(doc.extension)
     val headerAccent = parseHexSafe(data.headerColorHex, format.accent)
+    var activeTab by remember { mutableStateOf(ExcelRibbonTab.HOME) }
     var selRow by remember { mutableIntStateOf(0) }
     var selCol by remember { mutableIntStateOf(0) }
+    var compactCols by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showChartSheet by remember { mutableStateOf(false) }
-    var showHeaderColorRow by remember { mutableStateOf(false) }
     var sortAsc by remember { mutableStateOf(true) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    val handleBack = {
-        if (isDirty) showExitConfirm = true else onBack()
-    }
+    val handleBack = { if (isDirty) showExitConfirm = true else onBack() }
     BackHandler(onBack = handleBack)
 
-    val safeRow = selRow.coerceIn(0, (data.rowCount - 1).coerceAtLeast(0))
-    val safeCol = selCol.coerceIn(0, (data.colCount - 1).coerceAtLeast(0))
+    val rowCount = data.rowCount.coerceAtLeast(1)
+    val colCount = data.colCount.coerceAtLeast(1)
+    val safeRow = selRow.coerceIn(0, rowCount - 1)
+    val safeCol = selCol.coerceIn(0, colCount - 1)
     val cellRef = "${SpreadsheetData.columnLabel(safeCol)}${safeRow + 1}"
-    val rawValue = data.cellAt(safeRow, safeCol)
-    val colLetter = SpreadsheetData.columnLabel(safeCol)
-    val endRow = safeRow.coerceAtLeast(2)
+    val cellValue = data.cellAt(safeRow, safeCol)
+    val evaluatedPreview = if (cellValue.startsWith("=")) FormulaEvaluator.evaluate(cellValue, data) else ""
 
-    val hScroll = rememberScrollState()
-    val vScroll = rememberScrollState()
+    // Live Excel Status Bar stats for the currently selected column
+    val colNumericValues = remember(data, safeCol) {
+        (1 until rowCount).mapNotNull { r ->
+            val lbl = data.cellAt(r, 0).trim()
+            if (lbl.equals("CƏMİ", true) || lbl.equals("YEKUN", true)) return@mapNotNull null
+            val raw = data.cellAt(r, safeCol)
+            val v = if (raw.startsWith("=")) FormulaEvaluator.evaluate(raw, data) else raw
+            v.replace("₼", "").replace("AZN", "", true).replace(",", ".").trim().toDoubleOrNull()
+        }
+    }
 
-    val chartSeries = remember(data) { data.extractChartSeries(preferredValueCol = safeCol.takeIf { it > 0 }) }
+    val displayName = if (doc.title.endsWith(".${doc.extension}", true)) doc.title
+    else "${doc.title}.${doc.extension.lowercase()}"
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
-                    IconButton(onClick = handleBack) {
+                    IconButton(onClick = handleBack, modifier = Modifier.testTag("editor_back_btn")) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri")
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = doc.title + if (isDirty) " •" else "",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            FormatPillBadge(format = format)
-                            Text(
-                                text = "${data.rowCount}×${data.colCount} xana" + if (data.currencySuffix.isNotEmpty()) " • ${data.currencySuffix}" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = if (isDirty) "${data.sheetName} • Yadda saxlanmayıb" else "${data.sheetName} • $rowCount×$colCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { showChartSheet = true },
-                        modifier = Modifier.testTag("sheet_chart_btn"),
-                    ) {
-                        Icon(Icons.Outlined.BarChart, contentDescription = "Avtomatik qrafik", tint = headerAccent)
+                    IconButton(onClick = { showChartSheet = true }, modifier = Modifier.testTag("xlsx_chart_btn")) {
+                        Icon(Icons.Outlined.BarChart, contentDescription = "Qrafik", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onSave, modifier = Modifier.testTag("sheet_save_btn")) {
+                    IconButton(onClick = onSave, modifier = Modifier.testTag("editor_save_btn")) {
                         Icon(
                             Icons.Outlined.Save,
-                            contentDescription = "Yadda saxla",
+                            contentDescription = "Saxla",
                             tint = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Əməliyyatlar")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Başlıq rəngini dəyiş") },
-                                onClick = { menuOpen = false; showHeaderColorRow = !showHeaderColorRow },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (data.currencySuffix.isEmpty()) "Valyuta əlavə et (₼)" else "Valyutanı gizlə") },
-                                onClick = {
-                                    menuOpen = false
-                                    onDataChange(data.copy(currencySuffix = if (data.currencySuffix.isEmpty()) "₼" else ""))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sütunu sırala (${if (sortAsc) "A→Z" else "Z→A"})") },
-                                leadingIcon = { Icon(Icons.Outlined.SortByAlpha, null) },
-                                onClick = {
-                                    menuOpen = false
-                                    onDataChange(data.sortedByColumn(safeCol, ascending = sortAsc))
-                                    sortAsc = !sortAsc
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("PDF-ə çevir (Cədvəl + Qrafik)") },
+                                text = { Text("PDF-ə çevir (qrafiklə)") },
                                 leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
                                 onClick = { menuOpen = false; onConvertPdf() },
                             )
@@ -211,14 +201,14 @@ fun SpreadsheetEditorScreen(
                                 onClick = { menuOpen = false; onPrint() },
                             )
                             DropdownMenuItem(
-                                text = { Text("Cihaza ixrac et") },
-                                leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                                onClick = { menuOpen = false; onExport() },
-                            )
-                            DropdownMenuItem(
                                 text = { Text("Paylaş") },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null) },
                                 onClick = { menuOpen = false; onShare() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Cihaza ixrac et") },
+                                leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                                onClick = { menuOpen = false; onExport() },
                             )
                         }
                     }
@@ -226,80 +216,50 @@ fun SpreadsheetEditorScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    TextButton(onClick = { onDataChange(data.withAddedRow()) }) {
-                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("Sətir")
-                    }
-                    TextButton(onClick = { onDataChange(data.withAddedColumn()) }) {
-                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("Sütun")
-                    }
-                    if (data.rowCount > 1) {
-                        TextButton(onClick = {
-                            onDataChange(data.withRemovedRow(safeRow))
-                            selRow = (safeRow - 1).coerceAtLeast(0)
-                        }) {
-                            Icon(Icons.Outlined.Remove, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("Sətir sil")
+            // Microsoft Excel Mobile Live Status Bar
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Sütun ${SpreadsheetData.columnLabel(safeCol)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (colNumericValues.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    "Cəm: ${String.format("%.1f", colNumericValues.sum())}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "Orta: ${String.format("%.1f", colNumericValues.average())}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Say: ${colNumericValues.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Text(
+                                "Xana sayı: ${rowCount * colCount}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-                    if (data.colCount > 1) {
-                        TextButton(onClick = {
-                            onDataChange(data.withRemovedColumn(safeCol))
-                            selCol = (safeCol - 1).coerceAtLeast(0)
-                        }) {
-                            Icon(Icons.Outlined.Remove, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("Sütun sil")
-                        }
-                    }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=SUM(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=SUM") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=AVG(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=AVG") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=MEDIAN(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=MEDIAN") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=MIN(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=MIN") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=MAX(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=MAX") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=COUNT(${colLetter}2:${colLetter}$endRow)"))
-                    }) { Text("=COUNT") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=ROUND(${colLetter}2,2)"))
-                    }) { Text("=ROUND") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=IF(${colLetter}2>100,\"Yüksək\",\"Normal\")"))
-                    }) { Text("=IF") }
-                    TextButton(onClick = {
-                        onDataChange(data.withCell(safeRow, safeCol, "=PERCENT(${colLetter}2,${colLetter}$endRow)"))
-                    }) { Text("=PERCENT") }
                 }
             }
         },
@@ -308,430 +268,502 @@ fun SpreadsheetEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
+                .imePadding(),
         ) {
-            if (showHeaderColorRow) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+            // Tabbed Ribbon (Home | Formula | Data | View)
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 8.dp),
                     ) {
-                        Text("Başlıq rəngi:", style = MaterialTheme.typography.labelMedium)
-                        HEADER_COLORS.forEach { hex ->
-                            val c = parseHexSafe(hex)
-                            val active = data.headerColorHex.equals(hex, true)
+                        ExcelRibbonTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
                             Box(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .border(
-                                        width = if (active) 3.dp else 0.dp,
-                                        color = if (active) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                        shape = CircleShape,
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clickable { activeTab = tab },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = tab.labelAz,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth(0.75f)
+                                            .height(2.5.dp)
+                                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
                                     )
-                                    .clickable {
-                                        onDataChange(data.copy(headerColorHex = hex))
-                                    },
-                            )
+                                }
+                            }
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    when (activeTab) {
+                        ExcelRibbonTab.HOME -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HEADER_COLORS.forEach { hex ->
+                                val active = data.headerColorHex.equals(hex, true)
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexSafe(hex))
+                                        .border(
+                                            width = if (active) 2.5.dp else 1.dp,
+                                            color = if (active) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.25f),
+                                            shape = CircleShape,
+                                        )
+                                        .clickable { onDataChange(data.copy(headerColorHex = hex)) },
+                                )
+                            }
+                            FilterChip(
+                                selected = data.currencySuffix == "₼",
+                                onClick = {
+                                    onDataChange(data.copy(currencySuffix = if (data.currencySuffix == "₼") "" else "₼"))
+                                },
+                                label = { Text("₼ Valyuta") },
+                            )
+                            SheetMiniBtn(Icons.Outlined.Add, "Sətir") { onDataChange(data.withAddedRow()) }
+                            SheetMiniBtn(Icons.Outlined.Add, "Sütun") { onDataChange(data.withAddedColumn()) }
+                            if (rowCount > 1) {
+                                SheetMiniBtn(Icons.Outlined.Remove, "Sətir") { onDataChange(data.withRemovedRow(safeRow)) }
+                            }
+                            if (colCount > 1) {
+                                SheetMiniBtn(Icons.Outlined.Remove, "Sütun") { onDataChange(data.withRemovedColumn(safeCol)) }
+                            }
+                        }
+
+                        ExcelRibbonTab.FORMULA -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val colL = SpreadsheetData.columnLabel(safeCol)
+                            val endR = (safeRow).coerceAtLeast(2)
+                            listOf(
+                                "SUM" to "=SUM(${colL}2:${colL}$endR)",
+                                "AVG" to "=AVG(${colL}2:${colL}$endR)",
+                                "MIN" to "=MIN(${colL}2:${colL}$endR)",
+                                "MAX" to "=MAX(${colL}2:${colL}$endR)",
+                                "COUNT" to "=COUNT(${colL}2:${colL}$endR)",
+                                "MEDIAN" to "=MEDIAN(${colL}2:${colL}$endR)",
+                                "ROUND" to (if (cellValue.startsWith("=")) "=ROUND(${cellValue.removePrefix("=")},2)" else "=ROUND(A2,2)"),
+                                "IF" to "=IF(${colL}2>0,\"OK\",\"Yox\")",
+                            ).forEach { (label, formula) ->
+                                Surface(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onDataChange(data.withCell(safeRow, safeCol, formula)) },
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        ExcelRibbonTab.DATA -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SheetMiniBtn(Icons.Outlined.SortByAlpha, if (sortAsc) "Sırala A→Z" else "Sırala Z→A") {
+                                onDataChange(data.sortedByColumn(safeCol, sortAsc))
+                                sortAsc = !sortAsc
+                            }
+                            SheetMiniBtn(Icons.Outlined.BarChart, "Qrafik yarat") { showChartSheet = true }
+                            SheetMiniBtn(Icons.Outlined.PictureAsPdf, "PDF + Qrafik") { onConvertPdf() }
+                        }
+
+                        ExcelRibbonTab.VIEW -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = compactCols,
+                                onClick = { compactCols = !compactCols },
+                                label = { Text("Yığcam sütunlar") },
+                            )
+                            SheetMiniBtn(Icons.Outlined.Remove, "Xananı təmizlə") {
+                                onDataChange(data.withCell(safeRow, safeCol, ""))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
 
-            // Formula bar
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            // Sleek Excel fx Formula Bar
+            Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
-                        color = headerAccent.copy(alpha = 0.14f),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(8.dp),
                     ) {
                         Text(
                             text = cellRef,
                             style = MaterialTheme.typography.labelLarge,
-                            color = headerAccent,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Icon(
-                        Icons.Outlined.Functions,
-                        contentDescription = "Formula",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    BasicTextField(
-                        value = rawValue,
-                        onValueChange = { newVal ->
-                            onDataChange(data.withCell(safeRow, safeCol, newVal))
-                        },
-                        textStyle = TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp,
-                        ),
-                        singleLine = true,
-                        cursorBrush = SolidColor(headerAccent),
+                    Icon(Icons.Outlined.Functions, contentDescription = "Formula", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("formula_bar_input"),
-                        decorationBox = { inner ->
-                            Box {
-                                if (rawValue.isEmpty()) {
-                                    Text(
-                                        text = "Dəyər və ya formula (=SUM, =AVG, =MEDIAN, =IF)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                    )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        BasicTextField(
+                            value = cellValue,
+                            onValueChange = { newVal -> onDataChange(data.withCell(safeRow, safeCol, newVal)) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("formula_input"),
+                            decorationBox = { inner ->
+                                if (cellValue.isEmpty()) {
+                                    Text("Dəyər və ya =SUM(...) yazın", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 inner()
-                            }
-                        },
-                    )
-                    TextButton(
-                        onClick = {
-                            onDataChange(data.copy(currencySuffix = if (data.currencySuffix.isEmpty()) "₼" else ""))
-                        },
-                    ) {
-                        Text(
-                            text = "₼",
-                            fontWeight = FontWeight.Bold,
-                            color = if (data.currencySuffix.isNotEmpty()) headerAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            },
                         )
+                    }
+                    if (evaluatedPreview.isNotEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp),
+                        ) {
+                            Text(
+                                text = "= $evaluatedPreview",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 2D Scrollable Spreadsheet Grid
+            // Crisp Spreadsheet Grid
+            val hScroll = rememberScrollState()
+            val vScroll = rememberScrollState()
+            val colWidth = if (compactCols) 94.dp else 124.dp
+            val rowNumWidth = 40.dp
+            val cellHeight = 44.dp
+
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(vScroll)
                     .horizontalScroll(hScroll)
-                    .padding(bottom = 16.dp),
+                    .verticalScroll(vScroll),
             ) {
                 Column {
-                    // Column headers
+                    // Column letter header row
                     Row {
                         Box(
                             modifier = Modifier
-                                .width(44.dp)
-                                .height(36.dp)
+                                .width(rowNumWidth)
+                                .height(32.dp)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                         )
-                        for (c in 0 until data.colCount) {
-                            val isSelectedCol = c == safeCol
+                        for (c in 0 until colCount) {
+                            val activeCol = c == safeCol
                             Box(
                                 modifier = Modifier
-                                    .width(116.dp)
-                                    .height(36.dp)
-                                    .background(
-                                        if (isSelectedCol) headerAccent.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                                    )
+                                    .width(colWidth)
+                                    .height(32.dp)
+                                    .background(if (activeCol) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                                     .clickable { selCol = c },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = SpreadsheetData.columnLabel(c),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isSelectedCol) headerAccent
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (activeCol) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = if (activeCol) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
 
                     // Data rows
-                    for (r in 0 until data.rowCount) {
+                    for (r in 0 until rowCount) {
                         Row {
-                            val isSelectedRow = r == safeRow
+                            val activeRow = r == safeRow
                             Box(
                                 modifier = Modifier
-                                    .width(44.dp)
-                                    .height(44.dp)
-                                    .background(
-                                        if (isSelectedRow) headerAccent.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                                    )
+                                    .width(rowNumWidth)
+                                    .height(cellHeight)
+                                    .background(if (activeRow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                                     .clickable { selRow = r },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = "${r + 1}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSelectedRow) headerAccent
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (activeRow) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (activeRow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-
-                            for (c in 0 until data.colCount) {
+                            for (c in 0 until colCount) {
                                 val selected = r == safeRow && c == safeCol
-                                val isHeaderRow = r == 0
-                                val isFormula = data.cellAt(r, c).startsWith("=")
-                                val display = data.displayValue(r, c)
+                                val isHeader = r == 0
+                                val bg = when {
+                                    isHeader -> headerAccent
+                                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    r % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
+                                    else -> MaterialTheme.colorScheme.surface
+                                }
+                                val textVal = data.displayValue(r, c)
+                                val isNum = !isHeader && textVal.replace("₼", "").replace(",", ".").trim().toDoubleOrNull() != null
                                 Box(
                                     modifier = Modifier
-                                        .width(116.dp)
-                                        .height(44.dp)
-                                        .background(
-                                            when {
-                                                selected -> headerAccent.copy(alpha = 0.12f)
-                                                isHeaderRow -> headerAccent.copy(alpha = 0.85f)
-                                                else -> MaterialTheme.colorScheme.surface
-                                            }
-                                        )
+                                        .width(colWidth)
+                                        .height(cellHeight)
+                                        .background(bg)
                                         .border(
                                             width = if (selected) 2.dp else 0.5.dp,
-                                            color = if (selected) headerAccent else MaterialTheme.colorScheme.outlineVariant,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                         )
                                         .clickable {
                                             selRow = r
                                             selCol = c
                                         }
                                         .padding(horizontal = 8.dp),
-                                    contentAlignment = Alignment.CenterStart,
+                                    contentAlignment = if (isNum) Alignment.CenterEnd else Alignment.CenterStart,
                                 ) {
                                     Text(
-                                        text = display,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = if (isHeaderRow || isFormula) FontWeight.SemiBold else FontWeight.Normal,
-                                        ),
-                                        color = when {
-                                            isHeaderRow && !selected -> Color.White
-                                            isFormula -> headerAccent
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        },
+                                        text = textVal,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isHeader) Color.White else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        textAlign = if (isNum) TextAlign.End else TextAlign.Start,
                                     )
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(90.dp))
                 }
             }
         }
     }
 
     if (showChartSheet) {
-        SpreadsheetChartSheet(
-            series = chartSeries,
-            accent = headerAccent,
-            currencySuffix = data.currencySuffix,
-            onDismiss = { showChartSheet = false },
-        )
-    }
-
-    if (showExitConfirm) {
-        AlertDialog(
-            onDismissRequest = { showExitConfirm = false },
-            title = { Text("Dəyişikliklər saxlanılsın?") },
-            text = { Text("Cədvəldə yadda saxlanılmamış dəyişikliklər var.") },
-            confirmButton = {
-                Button(onClick = {
-                    showExitConfirm = false
-                    onSave()
-                    onBack()
-                }) { Text("Saxla və çıx") }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = {
-                    showExitConfirm = false
-                    onBack()
-                }) { Text("Saxlamadan çıx") }
-            },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SpreadsheetChartSheet(
-    series: ChartSeries?,
-    accent: Color,
-    currencySuffix: String,
-    onDismiss: () -> Unit,
-) {
-    var isBarChart by remember { mutableStateOf(true) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Avtomatik Qrafik", style = MaterialTheme.typography.titleLarge)
-            if (series == null || series.values.isEmpty()) {
-                Text(
-                    "Qrafik qurmaq üçün A sütununda adlar, digər sütunlarda isə ən azı 2 ədədi dəyər olmalıdır.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+        val series = data.extractChartSeries(preferredValueCol = safeCol.takeIf { it > 0 })
+        ModalBottomSheet(onDismissRequest = { showChartSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                var isLineChart by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(series.title, style = MaterialTheme.typography.titleSmall, color = accent)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = isBarChart,
-                            onClick = { isBarChart = true },
-                            label = { Text("Sütun") },
-                        )
-                        FilterChip(
-                            selected = !isBarChart,
-                            onClick = { isBarChart = false },
-                            label = { Text("Xətti") },
-                        )
+                    Text(
+                        text = if (series != null) "Qrafik: ${series.title}" else "Avtomatik qrafik",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = !isLineChart, onClick = { isLineChart = false }, label = { Text("Sütun") })
+                        FilterChip(selected = isLineChart, onClick = { isLineChart = true }, label = { Text("Xətt") })
                     }
                 }
-
-                val maxVal = series.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
-                val totalVal = series.values.sum()
-                val avgVal = series.values.average()
-                val gridLineColor = MaterialTheme.colorScheme.outlineVariant
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Canvas(
+                if (series == null) {
+                    Text(
+                        "Qrafik yaratmaq üçün cədvəldə ən azı 1 ədədi sütun və 2 sətir olmalıdır.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        SpreadsheetChartCanvas(
+                            series = series,
+                            accent = headerAccent,
+                            isLineChart = isLineChart,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                        ) {
-                            val n = series.values.size
-                            val chartH = size.height - 8f
-                            val chartW = size.width
-
-                            // Subtle horizontal grid lines
-                            for (step in 0..3) {
-                                val y = chartH * (step / 3f)
-                                drawLine(
-                                    color = gridLineColor,
-                                    start = Offset(0f, y),
-                                    end = Offset(chartW, y),
-                                    strokeWidth = 1f,
-                                )
-                            }
-
-                            if (isBarChart) {
-                                val slotW = chartW / n
-                                val barW = (slotW * 0.56f).coerceIn(10f, 52f)
-                                series.values.forEachIndexed { idx, v ->
-                                    val barH = ((v.coerceAtLeast(0.0) / maxVal) * chartH).toFloat()
-                                    val x = idx * slotW + (slotW - barW) / 2f
-                                    drawRoundRect(
-                                        color = accent.copy(alpha = 0.88f),
-                                        topLeft = Offset(x, chartH - barH),
-                                        size = Size(barW, barH),
-                                        cornerRadius = CornerRadius(6f, 6f),
-                                    )
-                                }
-                            } else {
-                                val path = Path()
-                                val stepX = if (n > 1) chartW / (n - 1) else chartW / 2f
-                                series.values.forEachIndexed { idx, v ->
-                                    val x = if (n > 1) idx * stepX else chartW / 2f
-                                    val y = chartH - ((v.coerceAtLeast(0.0) / maxVal) * chartH).toFloat()
-                                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                                }
-                                drawPath(
-                                    path = path,
-                                    color = accent,
-                                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                                )
-                                series.values.forEachIndexed { idx, v ->
-                                    val x = if (n > 1) idx * stepX else chartW / 2f
-                                    val y = chartH - ((v.coerceAtLeast(0.0) / maxVal) * chartH).toFloat()
-                                    drawCircle(color = accent, radius = 7f, center = Offset(x, y))
-                                    drawCircle(color = Color.White, radius = 3.5f, center = Offset(x, y))
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            series.labels.take(6).forEach { lbl ->
-                                Text(
-                                    text = lbl.take(8),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                                .height(220.dp)
+                                .padding(14.dp),
+                        )
                     }
                 }
-
-                // Summary metrics
-                Row(
+                Button(
+                    onClick = { showChartSheet = false; onConvertPdf() },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ChartStatPill("Cəmi", String.format("%.1f %s", totalVal, currencySuffix).trim(), Modifier.weight(1f))
-                    ChartStatPill("Orta", String.format("%.1f %s", avgVal, currencySuffix).trim(), Modifier.weight(1f))
-                    ChartStatPill("Maks", String.format("%.1f %s", maxVal, currencySuffix).trim(), Modifier.weight(1f))
+                    Icon(Icons.Outlined.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Qrafiklə birlikdə PDF-ə çevir")
                 }
+                Spacer(Modifier.height(12.dp))
             }
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text("Bağla") }
+        }
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            title = { Text("Yadda saxlanılmamış dəyişiklik") },
+            text = { Text("Çıxmazdan əvvəl cədvəli yadda saxlamaq istəyirsiniz?") },
+            confirmButton = {
+                Button(onClick = { showExitConfirm = false; onSave(); onBack() }) { Text("Saxla və çıx") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showExitConfirm = false; onBack() }) { Text("Saxlamadan çıx") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SheetMiniBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 @Composable
-private fun ChartStatPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun SpreadsheetChartCanvas(
+    series: ChartSeries,
+    accent: Color,
+    isLineChart: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val maxVal = series.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+            val count = series.values.size
+            val slotW = size.width / count
+            if (isLineChart) {
+                val path = Path()
+                series.values.forEachIndexed { idx, v ->
+                    val x = slotW * idx + slotW / 2f
+                    val y = size.height - ((v.coerceAtLeast(0.0) / maxVal).toFloat() * (size.height - 16f)) - 8f
+                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, accent, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                series.values.forEachIndexed { idx, v ->
+                    val x = slotW * idx + slotW / 2f
+                    val y = size.height - ((v.coerceAtLeast(0.0) / maxVal).toFloat() * (size.height - 16f)) - 8f
+                    drawCircle(accent, radius = 7f, center = Offset(x, y))
+                }
+            } else {
+                val barW = (slotW * 0.56f).coerceAtMost(42f)
+                series.values.forEachIndexed { idx, v ->
+                    val h = ((v.coerceAtLeast(0.0) / maxVal).toFloat() * (size.height - 12f)).coerceAtLeast(4f)
+                    val x = slotW * idx + (slotW - barW) / 2f
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = Offset(x, size.height - h),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(6f, 6f),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            series.labels.forEach { lbl ->
+                Text(
+                    text = lbl,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

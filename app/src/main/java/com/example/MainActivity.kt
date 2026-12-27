@@ -37,12 +37,15 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -356,7 +359,12 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                             onUpgradeClick = { viewModel.setShowProSheet(true) },
                                         )
                                     }
-                                    NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        tonalElevation = 0.dp,
+                                        windowInsets = WindowInsets(0, 0, 0, 0),
+                                    ) {
                                         MainTab.entries.forEach { tab ->
                                             val selected = uiState.selectedTab == tab
                                             NavigationBarItem(
@@ -369,6 +377,13 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                                     )
                                                 },
                                                 label = { Text(tab.labelAz, maxLines = 1) },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                ),
                                                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
                                             )
                                         }
@@ -383,7 +398,7 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                 .padding(innerPadding),
                         ) {
                             if (isExpanded) {
-                                NavigationRail {
+                                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                                     MainTab.entries.forEach { tab ->
                                         val selected = uiState.selectedTab == tab
                                         NavigationRailItem(
@@ -396,6 +411,13 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                                 )
                                             },
                                             label = { Text(tab.labelAz) },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
                                         )
                                     }
                                 }

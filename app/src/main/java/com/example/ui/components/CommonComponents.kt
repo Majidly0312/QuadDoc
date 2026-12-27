@@ -1,10 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
@@ -66,34 +67,47 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.core.model.DocFormat
 import com.example.core.model.formatFileSize
 import com.example.data.local.DocumentEntity
 import com.example.data.local.FolderEntity
+import com.example.ui.theme.EmeraldBrand
+import com.example.ui.theme.EmeraldBrandDeep
+import com.example.ui.theme.EmeraldGlow
 import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.SuccessGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 val PRESET_TAGS = listOf("Təcili", "İmzalı", "Qaralama", "Hesabat", "Müqavilə", "Rəsmi")
-val FOLDER_COLORS = listOf("1D4ED8", "059669", "D97706", "DC2626", "7C3AED", "0D9488")
+val FOLDER_COLORS = listOf("22C55E", "2563EB", "E05334", "E03A3A", "8B5CF6", "14B8A6")
 
-fun parseHexSafe(hex: String, fallback: Color = Color(0xFF1D4ED8)): Color =
+fun parseHexSafe(hex: String, fallback: Color = EmeraldBrand): Color =
     runCatching { Color("#${hex.removePrefix("#")}".toColorInt()) }.getOrDefault(fallback)
 
 fun formatIcon(format: DocFormat): ImageVector = when (format) {
@@ -109,41 +123,268 @@ fun formatRelativeDate(timestamp: Long): String {
     val diff = System.currentTimeMillis() - timestamp
     val min = diff / 60_000L
     val hour = diff / 3_600_000L
+    val hm = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
     return when {
         min < 1 -> "İndi"
         min < 60 -> "$min dəq əvvəl"
-        hour < 24 -> "$hour saat əvvəl"
+        hour < 24 -> "Bugün, $hm"
+        hour < 48 -> "Dünən, $hm"
         else -> SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(timestamp))
     }
 }
 
+/**
+ * Pure geometric QuadDoc brand mark matching the showcase:
+ * white folded page + emerald corner flap + bold emerald Q ring and tail.
+ */
+@Composable
+fun QuadDocLogoMark(
+    size: Dp = 72.dp,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalIsDarkTheme.current
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+
+        // Folded white document page path
+        val foldX = w * 0.56f
+        val foldY = h * 0.14f
+        val docRight = w * 0.72f
+        val docLeft = w * 0.12f
+        val docBottom = h * 0.80f
+        val docTop = h * 0.14f
+        val r = w * 0.08f
+
+        val docPath = Path().apply {
+            moveTo(docLeft + r, docTop)
+            lineTo(foldX, docTop)
+            lineTo(docRight, docTop + (docRight - foldX))
+            lineTo(docRight, docBottom - r)
+            quadraticTo(docRight, docBottom, docRight - r, docBottom)
+            lineTo(docLeft + r, docBottom)
+            quadraticTo(docLeft, docBottom, docLeft, docBottom - r)
+            lineTo(docLeft, docTop + r)
+            quadraticTo(docLeft, docTop, docLeft + r, docTop)
+            close()
+        }
+        drawPath(
+            path = docPath,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFFFFF), Color(0xFFD9E3DF)),
+                start = Offset(docLeft, docTop),
+                end = Offset(docRight, docBottom),
+            ),
+        )
+        if (!isDark) {
+            drawPath(
+                path = docPath,
+                color = Color(0x220F1715),
+                style = Stroke(width = w * 0.015f),
+            )
+        }
+
+        // Emerald green top-right corner flap
+        val flapPath = Path().apply {
+            moveTo(foldX, foldY)
+            lineTo(docRight, docTop + (docRight - foldX))
+            lineTo(foldX + w * 0.03f, docTop + (docRight - foldX))
+            quadraticTo(foldX, docTop + (docRight - foldX), foldX, docTop + (docRight - foldX) - w * 0.03f)
+            close()
+        }
+        drawPath(path = flapPath, color = EmeraldBrand)
+
+        // Minimal document lines
+        val lineColor = Color(0xFF3E4B47)
+        val lineH = h * 0.055f
+        val lx = docLeft + w * 0.09f
+        drawRoundRect(
+            color = lineColor,
+            topLeft = Offset(lx, h * 0.30f),
+            size = Size(w * 0.25f, lineH),
+            cornerRadius = CornerRadius(lineH / 2f),
+        )
+        drawRoundRect(
+            color = lineColor.copy(alpha = 0.85f),
+            topLeft = Offset(lx, h * 0.41f),
+            size = Size(w * 0.20f, lineH),
+            cornerRadius = CornerRadius(lineH / 2f),
+        )
+        drawRoundRect(
+            color = lineColor.copy(alpha = 0.7f),
+            topLeft = Offset(lx, h * 0.52f),
+            size = Size(w * 0.14f, lineH),
+            cornerRadius = CornerRadius(lineH / 2f),
+        )
+
+        // Subtle cutout halo behind emerald Q ring for crisp depth
+        val qCx = w * 0.63f
+        val qCy = h * 0.62f
+        val qOuterR = w * 0.26f
+        val qInnerR = w * 0.135f
+        drawCircle(
+            color = if (isDark) Color(0xFF0D1211) else Color(0xFFF3F6F4),
+            radius = qOuterR + w * 0.035f,
+            center = Offset(qCx, qCy),
+        )
+
+        // Emerald Q outer ring (even-odd)
+        val ringPath = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addOval(androidx.compose.ui.geometry.Rect(qCx - qOuterR, qCy - qOuterR, qCx + qOuterR, qCy + qOuterR))
+            addOval(androidx.compose.ui.geometry.Rect(qCx - qInnerR, qCy - qInnerR, qCx + qInnerR, qCy + qInnerR))
+        }
+        drawPath(
+            path = ringPath,
+            brush = Brush.linearGradient(
+                colors = listOf(EmeraldGlow, EmeraldBrand, EmeraldBrandDeep),
+                start = Offset(qCx - qOuterR, qCy - qOuterR),
+                end = Offset(qCx + qOuterR, qCy + qOuterR),
+            ),
+        )
+
+        // Diagonal Q tail stroke
+        drawLine(
+            brush = Brush.linearGradient(
+                colors = listOf(EmeraldBrand, EmeraldBrandDeep),
+                start = Offset(qCx + w * 0.05f, qCy + w * 0.07f),
+                end = Offset(w * 0.89f, h * 0.88f),
+            ),
+            start = Offset(qCx + w * 0.05f, qCy + w * 0.07f),
+            end = Offset(w * 0.89f, h * 0.88f),
+            strokeWidth = w * 0.11f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * Two-tone QuadDoc wordmark ("Quad" white/ink + "Doc" emerald green).
+ */
+@Composable
+fun QuadDocWordmark(
+    fontSize: TextUnit = 22.sp,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+            ) {
+                append("Quad")
+            }
+            withStyle(
+                SpanStyle(
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+            ) {
+                append("Doc")
+            }
+        },
+        fontSize = fontSize,
+        letterSpacing = (-0.5).sp,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Microsoft Office-style glossy folded-corner rounded-square format badge (W / X / P / PDF / T / CSV).
+ */
 @Composable
 fun FormatTileIcon(
     format: DocFormat,
     modifier: Modifier = Modifier,
-    size: Int = 46,
+    size: Int = 44,
 ) {
-    val isDark = isSystemInDarkTheme()
-    val tintBg = if (isDark) format.darkTint else format.lightTint
+    val boxSize = size.dp
     Box(
-        modifier = modifier
-            .size(size.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tintBg),
+        modifier = modifier.size(boxSize),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = formatIcon(format),
-            contentDescription = format.label,
-            tint = format.accent,
-            modifier = Modifier.size((size * 0.52f).dp),
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val padX = w * 0.07f
+            val padY = h * 0.04f
+            val right = w - padX
+            val bottom = h - padY
+            val fold = w * 0.27f
+            val r = w * 0.16f
+
+            val body = Path().apply {
+                moveTo(padX + r, padY)
+                lineTo(right - fold, padY)
+                lineTo(right, padY + fold)
+                lineTo(right, bottom - r)
+                quadraticTo(right, bottom, right - r, bottom)
+                lineTo(padX + r, bottom)
+                quadraticTo(padX, bottom, padX, bottom - r)
+                lineTo(padX, padY + r)
+                quadraticTo(padX, padY, padX + r, padY)
+                close()
+            }
+            drawPath(
+                path = body,
+                brush = Brush.verticalGradient(
+                    colors = listOf(format.accent, format.accentDeep),
+                    startY = padY,
+                    endY = bottom,
+                ),
+            )
+
+            // Crisp translucent folded corner flap
+            val flap = Path().apply {
+                moveTo(right - fold, padY)
+                lineTo(right, padY + fold)
+                lineTo(right - fold + w * 0.05f, padY + fold)
+                quadraticTo(right - fold, padY + fold, right - fold, padY + fold - w * 0.05f)
+                close()
+            }
+            drawPath(path = flap, color = Color.White.copy(alpha = 0.28f))
+        }
+
+        val isPdfOrCsv = format == DocFormat.PDF || format == DocFormat.CSV
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(top = (size * 0.06f).dp),
+        ) {
+            if (format == DocFormat.PDF) {
+                Icon(
+                    imageVector = Icons.Outlined.PictureAsPdf,
+                    contentDescription = format.label,
+                    tint = Color.White.copy(alpha = 0.94f),
+                    modifier = Modifier.size((size * 0.34f).dp),
+                )
+                Text(
+                    text = "PDF",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (size * 0.19f).sp,
+                    lineHeight = (size * 0.20f).sp,
+                    letterSpacing = 0.3.sp,
+                )
+            } else {
+                Text(
+                    text = format.shortGlyph,
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (size * (if (isPdfOrCsv) 0.24f else 0.44f)).sp,
+                    letterSpacing = (-0.5).sp,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun FormatPillBadge(format: DocFormat, modifier: Modifier = Modifier) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val tintBg = if (isDark) format.darkTint else format.lightTint
     Surface(
         modifier = modifier,
@@ -153,7 +394,7 @@ fun FormatPillBadge(format: DocFormat, modifier: Modifier = Modifier) {
         Text(
             text = format.label,
             style = MaterialTheme.typography.labelSmall,
-            color = format.accent,
+            color = if (isDark) format.accent.copy(alpha = 0.95f) else format.accentDeep,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
@@ -182,7 +423,7 @@ fun DocumentListCard(
             .fillMaxWidth()
             .testTag("doc_card_${doc.id}")
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -190,25 +431,26 @@ fun DocumentListCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                .padding(start = 12.dp, top = 11.dp, bottom = 11.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                FormatTileIcon(format = format, size = 48)
+                FormatTileIcon(format = format, size = 44)
                 if (doc.isEncrypted) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .size(18.dp)
+                            .size(17.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error),
+                            .background(MaterialTheme.colorScheme.error)
+                            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.Lock,
                             contentDescription = "Parollu",
                             tint = Color.White,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(10.dp),
                         )
                     }
                 }
@@ -216,26 +458,19 @@ fun DocumentListCard(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = doc.title,
+                    text = if (doc.title.endsWith(".${doc.extension}", ignoreCase = true)) doc.title
+                    else "${doc.title}.${doc.extension.lowercase()}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(3.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FormatPillBadge(format = format)
-                    if (doc.signatureCount > 0) {
-                        Icon(
-                            Icons.Outlined.Draw,
-                            contentDescription = "İmzalı",
-                            tint = SuccessGreen,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
                     Text(
                         text = "${formatFileSize(doc.sizeBytes)} • ${formatRelativeDate(doc.lastOpenedAt)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -243,14 +478,22 @@ fun DocumentListCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (doc.signatureCount > 0) {
+                        Icon(
+                            Icons.Outlined.Draw,
+                            contentDescription = "İmzalı",
+                            tint = SuccessGreen,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
                 val tags = doc.tagList()
                 if (tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        tags.take(3).forEach { tag ->
+                        tags.take(2).forEach { tag ->
                             Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
                                 shape = RoundedCornerShape(5.dp),
                             ) {
                                 Text(
@@ -262,15 +505,6 @@ fun DocumentListCard(
                             }
                         }
                     }
-                } else if (doc.previewSnippet.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = doc.previewSnippet,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
             IconButton(
@@ -280,8 +514,8 @@ fun DocumentListCard(
                 Icon(
                     imageVector = if (doc.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                     contentDescription = if (doc.isFavorite) "Seçilmişlərdən çıxar" else "Seçilmişlərə əlavə et",
-                    tint = if (doc.isFavorite) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    tint = if (doc.isFavorite) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(19.dp),
                 )
             }
             Box {
@@ -352,7 +586,7 @@ fun TrashedDocumentCard(
     val format = DocFormat.fromExtension(doc.extension)
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -360,10 +594,10 @@ fun TrashedDocumentCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                .padding(start = 12.dp, top = 11.dp, bottom = 11.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FormatTileIcon(format = format, size = 44)
+            FormatTileIcon(format = format, size = 42)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -401,7 +635,7 @@ fun DocumentGridCard(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -445,6 +679,7 @@ fun DocumentGridCard(
                 text = doc.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -472,29 +707,32 @@ fun EmptyDocumentsState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_empty_docs) else null
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AsyncImage(
-            model = R.drawable.img_empty_docs,
-            contentDescription = title,
-            placeholder = previewPainter,
-            error = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth(0.68f)
-                .aspectRatio(4f / 3f)
-                .clip(RoundedCornerShape(20.dp)),
-        )
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            modifier = Modifier.size(72.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.FolderOpen,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
@@ -522,7 +760,7 @@ fun InlineBannerAdSlot(
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag("banner_ad_slot"),
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
@@ -538,19 +776,20 @@ fun InlineBannerAdSlot(
                 modifier = Modifier.weight(1f),
             ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(4.dp),
                 ) {
                     Text(
                         text = "AD",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "AdMob Banner sahəsi • Maneəsiz yerləşdirmə",
+                    text = "AdMob Banner • Maneəsiz yerləşdirmə",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -558,7 +797,7 @@ fun InlineBannerAdSlot(
                 )
             }
             TextButton(onClick = onUpgradeClick) {
-                Icon(Icons.Outlined.WorkspacePremium, null, modifier = Modifier.size(16.dp), tint = GoldAccent)
+                Icon(Icons.Outlined.WorkspacePremium, null, modifier = Modifier.size(15.dp), tint = GoldAccent)
                 Spacer(Modifier.width(4.dp))
                 Text("Pro", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -589,9 +828,9 @@ fun MoveFolderDialog(
 ) {
     val folderItems = folders.ifEmpty {
         listOf(
-            FolderEntity(name = "Şəxsi", colorHex = "1D4ED8"),
-            FolderEntity(name = "İş", colorHex = "059669"),
-            FolderEntity(name = "Şablonlar", colorHex = "D97706"),
+            FolderEntity(name = "Şəxsi", colorHex = "22C55E"),
+            FolderEntity(name = "İş", colorHex = "2563EB"),
+            FolderEntity(name = "Şablonlar", colorHex = "E05334"),
         )
     }
     AlertDialog(
@@ -716,7 +955,7 @@ fun TagEditorDialog(
                             val clean = custom.trim().removePrefix("#")
                             if (clean.isNotEmpty() && !selected.contains(clean)) selected.add(clean)
                             custom = ""
-                        }
+                        },
                     ) { Text("Əlavə et") }
                 }
             }
@@ -811,7 +1050,7 @@ fun CreateDocumentDialog(
                                 .clickable { selected = fmt },
                             color = if (active) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainer,
-                            border = if (active) BorderStroke(1.5.dp, fmt.accent) else null,
+                            border = if (active) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Row(

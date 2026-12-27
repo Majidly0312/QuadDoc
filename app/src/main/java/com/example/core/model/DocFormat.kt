@@ -1,87 +1,107 @@
 package com.example.core.model
 
 import androidx.compose.ui.graphics.Color
-import com.example.ui.theme.FormatCsv
-import com.example.ui.theme.FormatCsvBg
-import com.example.ui.theme.FormatCsvBgDark
-import com.example.ui.theme.FormatDocx
-import com.example.ui.theme.FormatDocxBg
-import com.example.ui.theme.FormatDocxBgDark
-import com.example.ui.theme.FormatPdf
-import com.example.ui.theme.FormatPdfBg
-import com.example.ui.theme.FormatPdfBgDark
-import com.example.ui.theme.FormatPptx
-import com.example.ui.theme.FormatPptxBg
-import com.example.ui.theme.FormatPptxBgDark
-import com.example.ui.theme.FormatTxt
-import com.example.ui.theme.FormatTxtBg
-import com.example.ui.theme.FormatTxtBgDark
-import com.example.ui.theme.FormatXlsx
-import com.example.ui.theme.FormatXlsxBg
-import com.example.ui.theme.FormatXlsxBgDark
+import com.example.ui.theme.CsvTeal
+import com.example.ui.theme.CsvTealDark
+import com.example.ui.theme.CsvTintDark
+import com.example.ui.theme.CsvTintLight
+import com.example.ui.theme.DocxBlue
+import com.example.ui.theme.DocxBlueDark
+import com.example.ui.theme.DocxTintDark
+import com.example.ui.theme.DocxTintLight
+import com.example.ui.theme.PdfRed
+import com.example.ui.theme.PdfRedDark
+import com.example.ui.theme.PdfTintDark
+import com.example.ui.theme.PdfTintLight
+import com.example.ui.theme.PptxOrange
+import com.example.ui.theme.PptxOrangeDark
+import com.example.ui.theme.PptxTintDark
+import com.example.ui.theme.PptxTintLight
+import com.example.ui.theme.TxtIndigo
+import com.example.ui.theme.TxtIndigoDark
+import com.example.ui.theme.TxtTintDark
+import com.example.ui.theme.TxtTintLight
+import com.example.ui.theme.XlsxGreen
+import com.example.ui.theme.XlsxGreenDark
+import com.example.ui.theme.XlsxTintDark
+import com.example.ui.theme.XlsxTintLight
 
 enum class DocFormat(
     val ext: String,
     val label: String,
+    val shortGlyph: String,
     val descriptionAz: String,
     val mimeType: String,
     val accent: Color,
+    val accentDeep: Color,
     val lightTint: Color,
     val darkTint: Color,
 ) {
     DOCX(
         ext = "docx",
         label = "DOCX",
-        descriptionAz = "Mətn sənədi",
+        shortGlyph = "W",
+        descriptionAz = "Word sənədi",
         mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        accent = FormatDocx,
-        lightTint = FormatDocxBg,
-        darkTint = FormatDocxBgDark,
+        accent = DocxBlue,
+        accentDeep = DocxBlueDark,
+        lightTint = DocxTintLight,
+        darkTint = DocxTintDark,
     ),
     XLSX(
         ext = "xlsx",
         label = "XLSX",
-        descriptionAz = "Cədvəl",
+        shortGlyph = "X",
+        descriptionAz = "Excel cədvəli",
         mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        accent = FormatXlsx,
-        lightTint = FormatXlsxBg,
-        darkTint = FormatXlsxBgDark,
+        accent = XlsxGreen,
+        accentDeep = XlsxGreenDark,
+        lightTint = XlsxTintLight,
+        darkTint = XlsxTintDark,
     ),
     PPTX(
         ext = "pptx",
         label = "PPTX",
+        shortGlyph = "P",
         descriptionAz = "Təqdimat",
         mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        accent = FormatPptx,
-        lightTint = FormatPptxBg,
-        darkTint = FormatPptxBgDark,
+        accent = PptxOrange,
+        accentDeep = PptxOrangeDark,
+        lightTint = PptxTintLight,
+        darkTint = PptxTintDark,
     ),
     PDF(
         ext = "pdf",
         label = "PDF",
-        descriptionAz = "PDF sənəd",
+        shortGlyph = "PDF",
+        descriptionAz = "PDF sənədi",
         mimeType = "application/pdf",
-        accent = FormatPdf,
-        lightTint = FormatPdfBg,
-        darkTint = FormatPdfBgDark,
+        accent = PdfRed,
+        accentDeep = PdfRedDark,
+        lightTint = PdfTintLight,
+        darkTint = PdfTintDark,
     ),
     TXT(
         ext = "txt",
         label = "TXT",
+        shortGlyph = "T",
         descriptionAz = "Sadə mətn",
         mimeType = "text/plain",
-        accent = FormatTxt,
-        lightTint = FormatTxtBg,
-        darkTint = FormatTxtBgDark,
+        accent = TxtIndigo,
+        accentDeep = TxtIndigoDark,
+        lightTint = TxtTintLight,
+        darkTint = TxtTintDark,
     ),
     CSV(
         ext = "csv",
         label = "CSV",
-        descriptionAz = "CSV cədvəl",
+        shortGlyph = "CSV",
+        descriptionAz = "CSV cədvəli",
         mimeType = "text/csv",
-        accent = FormatCsv,
-        lightTint = FormatCsvBg,
-        darkTint = FormatCsvBgDark,
+        accent = CsvTeal,
+        accentDeep = CsvTealDark,
+        lightTint = CsvTintLight,
+        darkTint = CsvTintDark,
     );
 
     companion object {

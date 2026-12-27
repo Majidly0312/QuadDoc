@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,17 +42,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,16 +64,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.docengine.PdfRenderHelper
-import com.example.core.model.DocFormat
 import com.example.data.local.DocumentEntity
-import com.example.ui.components.FormatPillBadge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,75 +120,64 @@ fun PdfViewerScreen(
         loading = false
     }
 
+    val displayName = if (doc.title.endsWith(".pdf", true)) doc.title else "${doc.title}.pdf"
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("editor_back_btn")) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri")
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = doc.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            text = displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            FormatPillBadge(format = DocFormat.PDF)
-                            if (isEncrypted) {
-                                Icon(Icons.Outlined.Lock, contentDescription = "Parollu", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
-                            }
-                            Text(
-                                text = "Səhifə ${currentPage + 1} / $totalPages",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "Səhifə ${currentPage + 1} / $totalPages" + if (isEncrypted) " • AES-256 Parollu" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 actions = {
-                    if (!isEncrypted) {
-                        IconButton(
-                            onClick = { onOpenSignStamp(totalPages) },
-                            modifier = Modifier.testTag("pdf_sign_btn"),
-                        ) {
-                            Icon(Icons.Outlined.Draw, contentDescription = "İmza və möhür")
-                        }
-                    }
-                    IconButton(
-                        onClick = { showNotesSheet = true },
-                        modifier = Modifier.testTag("pdf_notes_btn"),
-                    ) {
-                        Icon(Icons.Outlined.EditNote, contentDescription = "Qeydlər")
+                    IconButton(onClick = { onOpenSignStamp(totalPages) }, modifier = Modifier.testTag("pdf_sign_btn")) {
+                        Icon(Icons.Outlined.Draw, contentDescription = "İmza & Möhür", tint = MaterialTheme.colorScheme.primary)
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Daha çox")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (!isEncrypted) {
+                            DropdownMenuItem(
+                                text = { Text("Su nişanı (Pulsuz)") },
+                                leadingIcon = { Icon(Icons.Outlined.BrandingWatermark, null) },
+                                onClick = { menuOpen = false; onOpenWatermark() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Qeydlər") },
+                                leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
+                                onClick = { menuOpen = false; showNotesSheet = true },
+                            )
+                            if (isEncrypted) {
                                 DropdownMenuItem(
-                                    text = { Text("Su nişanı əlavə et (Pulsuz)") },
-                                    leadingIcon = { Icon(Icons.Outlined.BrandingWatermark, null) },
-                                    onClick = { menuOpen = false; onOpenWatermark() },
+                                    text = { Text("Parolu daimi aç") },
+                                    leadingIcon = { Icon(Icons.Outlined.LockOpen, null) },
+                                    onClick = { menuOpen = false; onUnlockPermanent() },
                                 )
+                            } else {
                                 DropdownMenuItem(
                                     text = { Text("AES-256 parol qoy") },
                                     leadingIcon = { Icon(Icons.Outlined.Lock, null) },
                                     onClick = { menuOpen = false; onLockPdf() },
-                                )
-                            } else {
-                                DropdownMenuItem(
-                                    text = { Text("Parol kilidini birdəfəlik qaldır") },
-                                    leadingIcon = { Icon(Icons.Outlined.LockOpen, null) },
-                                    onClick = { menuOpen = false; onUnlockPermanent() },
                                 )
                             }
                             DropdownMenuItem(
@@ -193,14 +186,14 @@ fun PdfViewerScreen(
                                 onClick = { menuOpen = false; onPrint() },
                             )
                             DropdownMenuItem(
-                                text = { Text("Cihaza ixrac et") },
-                                leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                                onClick = { menuOpen = false; onExport() },
-                            )
-                            DropdownMenuItem(
                                 text = { Text("Paylaş") },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null) },
                                 onClick = { menuOpen = false; onShare() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Cihaza ixrac et") },
+                                leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                                onClick = { menuOpen = false; onExport() },
                             )
                         }
                     }
@@ -208,163 +201,188 @@ fun PdfViewerScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { if (currentPage > 0) currentPage-- },
-                            enabled = currentPage > 0,
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.NavigateBefore, contentDescription = "Əvvəlki səhifə")
-                        }
-                        Text(
-                            text = "${currentPage + 1}/$totalPages",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        IconButton(
-                            onClick = { if (currentPage < totalPages - 1) currentPage++ },
-                            enabled = currentPage < totalPages - 1,
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.NavigateNext, contentDescription = "Növbəti səhifə")
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { zoom = (zoom - 0.25f).coerceAtLeast(0.75f) },
-                            enabled = zoom > 0.75f,
-                        ) {
-                            Icon(Icons.Outlined.ZoomOut, contentDescription = "Kiçilt")
-                        }
-                        Text(
-                            text = "${(zoom * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        IconButton(
-                            onClick = { zoom = (zoom + 0.25f).coerceAtMost(2.5f) },
-                            enabled = zoom < 2.5f,
-                        ) {
-                            Icon(Icons.Outlined.ZoomIn, contentDescription = "Böyüt")
-                        }
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PdfToolPill(Icons.Outlined.Draw, "İmza/Möhür") { onOpenSignStamp(totalPages) }
+                        PdfToolPill(Icons.Outlined.BrandingWatermark, "Su nişanı") { onOpenWatermark() }
+                        PdfToolPill(Icons.Outlined.EditNote, "Qeyd") { showNotesSheet = true }
+                        PdfToolPill(
+                            if (isEncrypted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                            if (isEncrypted) "Kilidi aç" else "Parol",
+                        ) { if (isEncrypted) onUnlockPermanent() else onLockPdf() }
+                        PdfToolPill(Icons.Outlined.Print, "Çap") { onPrint() }
                     }
                 }
             }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.surfaceContainer),
-            contentAlignment = Alignment.Center,
+                .padding(innerPadding),
         ) {
-            when {
-                loading -> CircularProgressIndicator()
-                bitmap != null -> {
-                    val bmp = bitmap!!
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
+            // Sleek Page Stepper + Zoom Pill Strip
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { if (currentPage > 0) currentPage-- }, enabled = currentPage > 0) {
+                            Icon(Icons.AutoMirrored.Outlined.NavigateBefore, contentDescription = "Əvvəlki səhifə")
+                        }
                         Surface(
-                            color = Color.White,
-                            shadowElevation = 6.dp,
-                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "PDF səhifə ${currentPage + 1}",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.width((360 * zoom).dp),
+                            Text(
+                                text = "${currentPage + 1} / $totalPages",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             )
+                        }
+                        IconButton(onClick = { if (currentPage < totalPages - 1) currentPage++ }, enabled = currentPage < totalPages - 1) {
+                            Icon(Icons.AutoMirrored.Outlined.NavigateNext, contentDescription = "Növbəti səhifə")
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { zoom = (zoom - 0.25f).coerceAtLeast(1f) }, enabled = zoom > 1f) {
+                            Icon(Icons.Outlined.ZoomOut, contentDescription = "Kiçilt")
+                        }
+                        Text(
+                            text = "${(zoom * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { zoom = if (zoom < 1.5f) 1.5f else 1f }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                        IconButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2.5f) }, enabled = zoom < 2.5f) {
+                            Icon(Icons.Outlined.ZoomIn, contentDescription = "Böyüt")
                         }
                     }
                 }
-                else -> {
-                    Text(
-                        text = "PDF səhifəsini göstərmək mümkün olmadı.",
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Crisp White PDF Page Floating on Obsidian Studio Canvas
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    bitmap == null -> Text(
+                        "PDF səhifəsi açıla bilmədi.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    else -> {
+                        val vScroll = rememberScrollState()
+                        val hScroll = rememberScrollState()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(vScroll)
+                                .horizontalScroll(hScroll)
+                                .padding(14.dp),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.White,
+                                modifier = Modifier
+                                    .shadow(8.dp, RoundedCornerShape(6.dp))
+                                    .fillMaxWidth(zoom.coerceAtMost(1f))
+                                    .then(
+                                        if (zoom > 1f) Modifier.width((360 * zoom).dp) else Modifier,
+                                    ),
+                            ) {
+                                Image(
+                                    bitmap = bitmap!!.asImageBitmap(),
+                                    contentDescription = "PDF səhifə ${currentPage + 1}",
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
     if (showNotesSheet) {
-        PdfNotesSheet(
-            initialNotes = doc.pdfNotes,
-            onDismiss = { showNotesSheet = false },
-            onSave = { notes ->
-                showNotesSheet = false
-                onSaveNotes(notes)
-            },
-        )
+        var noteText by remember(doc.pdfNotes) { mutableStateOf(doc.pdfNotes) }
+        ModalBottomSheet(onDismissRequest = { showNotesSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Sənəd qeydləri", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    label = { Text("Qeyd və ya şərhlər") },
+                    minLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        onSaveNotes(noteText)
+                        showNotesSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Qeydləri yadda saxla")
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PdfNotesSheet(
-    initialNotes: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+private fun PdfToolPill(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(10.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("PDF Qeydləri", style = MaterialTheme.typography.titleLarge)
-            Text(
-                text = "Bu PDF üçün şəxsi qeydləriniz yalnız cihazınızda saxlanılır.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text("Qeydinizi yazın") },
-                minLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) { Text("Ləğv et") }
-                Button(
-                    onClick = { onSave(notes) },
-                    modifier = Modifier.weight(1.2f).height(48.dp),
-                ) { Text("Saxla") }
-            }
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
         }
     }
 }

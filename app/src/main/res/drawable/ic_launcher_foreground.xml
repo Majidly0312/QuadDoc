@@ -1,8 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/quaddoc_icon_fg"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- White folded document page -->
+    <path android:pathData="M31,24 H56 L68,36 V70 C68,73.3 65.3,76 62,76 H31 C27.7,76 25,73.3 25,70 V30 C25,26.7 27.7,24 31,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="25"
+                android:startY="24"
+                android:endX="68"
+                android:endY="76"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#DCE4E1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Folded emerald green corner flap -->
+    <path
+        android:pathData="M56,24 L68,36 L58,36 C56.9,36 56,35.1 56,34 Z"
+        android:fillColor="#22C55E" />
+    <!-- Crisp dark document text lines -->
+    <path
+        android:pathData="M32,37 H49 C50.1,37 51,37.9 51,39 C51,40.1 50.1,41 49,41 H32 C30.9,41 30,40.1 30,39 C30,37.9 30.9,37 32,37 Z"
+        android:fillColor="#3A4643" />
+    <path
+        android:pathData="M32,45 H45 C46.1,45 47,45.9 47,47 C47,48.1 46.1,49 45,49 H32 C30.9,49 30,48.1 30,47 C30,45.9 30.9,45 32,45 Z"
+        android:fillColor="#4E5C58" />
+    <path
+        android:pathData="M32,53 H41 C42.1,53 43,53.9 43,55 C43,56.1 42.1,57 41,57 H32 C30.9,57 30,56.1 30,55 C30,53.9 30.9,53 32,53 Z"
+        android:fillColor="#62726D" />
+    <!-- Subtle shadow beneath Q badge -->
+    <path
+        android:pathData="M62,43 A19,19 0 1,0 62,81 A19,19 0 1,0 62,43 Z"
+        android:fillColor="#0E1413"
+        android:fillAlpha="0.55" />
+    <!-- Bold emerald Q outer ring -->
+    <path
+        android:pathData="M62,46 A16,16 0 1,0 62,78 A16,16 0 1,0 62,46 Z M62,53.5 A8.5,8.5 0 1,1 62,70.5 A8.5,8.5 0 1,1 62,53.5 Z"
+        android:fillType="evenOdd">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="46"
+                android:startY="46"
+                android:endX="78"
+                android:endY="78"
+                android:type="linear">
+                <item android:offset="0" android:color="#34D972" />
+                <item android:offset="1" android:color="#16A34A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp diagonal Q tail -->
+    <path
+        android:pathData="M63,66 L69,62 L81,77 C82.2,78.5 81.9,80.7 80.4,81.9 C78.9,83.1 76.7,82.8 75.5,81.3 Z"
+        android:fillColor="#22C55E" />
+    <path
+        android:pathData="M63,66 L69,62 L73,67 L67,71 Z"
+        android:fillColor="#15803D"
+        android:fillAlpha="0.35" />
+</vector>

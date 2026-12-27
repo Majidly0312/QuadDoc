@@ -19,7 +19,7 @@ enum class SortOption(val labelAz: String) {
 }
 
 data class UserPrefsState(
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
     val showBannerAds: Boolean = true,
     val showOpenAdOnLaunch: Boolean = true,
     val showAdEvenIfPro: Boolean = false, // Optional ad support for Pro users!
@@ -33,11 +33,11 @@ class AppPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("quaddoc_prefs", Context.MODE_PRIVATE)
 
     fun load(): UserPrefsState {
-        val themeName = prefs.getString(KEY_THEME, AppThemeMode.SYSTEM.name)
+        val themeName = prefs.getString(KEY_THEME, AppThemeMode.DARK.name)
         val sortName = prefs.getString(KEY_SORT, SortOption.RECENT.name)
         val wmPosName = prefs.getString(KEY_WM_POS, WatermarkPosition.BOTTOM.name)
         return UserPrefsState(
-            themeMode = runCatching { AppThemeMode.valueOf(themeName.orEmpty()) }.getOrDefault(AppThemeMode.SYSTEM),
+            themeMode = runCatching { AppThemeMode.valueOf(themeName.orEmpty()) }.getOrDefault(AppThemeMode.DARK),
             showBannerAds = prefs.getBoolean(KEY_BANNER, true),
             showOpenAdOnLaunch = prefs.getBoolean(KEY_OPEN_AD, true),
             showAdEvenIfPro = prefs.getBoolean(KEY_AD_EVEN_PRO, false),
@@ -77,7 +77,7 @@ class AppPreferences(context: Context) {
 
     companion object {
         private const val KEY_SEEDED = "seeded_v2"
-        private const val KEY_THEME = "theme_mode"
+        private const val KEY_THEME = "theme_mode_v2"
         private const val KEY_BANNER = "show_banner_ads"
         private const val KEY_OPEN_AD = "show_open_ad"
         private const val KEY_AD_EVEN_PRO = "show_ad_even_pro"

@@ -65,10 +65,26 @@ object PdfExportEngine {
             y = marginTop
         }
 
-        canvas.drawRect(0f, 0f, A4_WIDTH.toFloat(), 6f, accentPaint)
+        canvas.drawRect(0f, 0f, A4_WIDTH.toFloat(), 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#16A34A")
+        })
 
+        var numberedCounter = 0
         for (p in content.paragraphs) {
-            val text = if (p.isBullet && p.text.isNotBlank()) "•  ${p.text}" else p.text
+            val text = when {
+                p.isNumbered && p.text.isNotBlank() -> {
+                    numberedCounter++
+                    "$numberedCounter.  ${p.text}"
+                }
+                p.isBullet && p.text.isNotBlank() -> {
+                    numberedCounter = 0
+                    "•  ${p.text}"
+                }
+                else -> {
+                    numberedCounter = 0
+                    p.text
+                }
+            }
             if (text.isBlank()) {
                 y += 10f
                 if (y > A4_HEIGHT - marginBottom) nextPage()
@@ -87,25 +103,45 @@ object PdfExportEngine {
                 p.isItalic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
+            val baseFamily = when (p.fontFamily) {
+                "Serif" -> Typeface.SERIF
+                "Mono" -> Typeface.MONOSPACE
+                else -> Typeface.SANS_SERIF
+            }
             val textColor = runCatching {
                 if (!p.textColorHex.isNullOrBlank()) Color.parseColor("#${p.textColorHex.removePrefix("#")}")
-                else if (p.headingLevel == 1) Color.parseColor("#142647")
-                else Color.parseColor("#0F172A")
-            }.getOrDefault(Color.parseColor("#0F172A"))
+                else if (p.headingLevel == 1) Color.parseColor("#0F172A")
+                else Color.parseColor("#1E293B")
+            }.getOrDefault(Color.parseColor("#1E293B"))
 
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
                 textSize = size
-                typeface = Typeface.create(Typeface.SANS_SERIF, style)
+                typeface = Typeface.create(baseFamily, style)
+                isUnderlineText = p.isUnderline
+                isStrikeThruText = p.isStrikethrough
             }
             val layoutAlign = when (p.alignment) {
                 ParagraphAlignment.CENTER -> Layout.Alignment.ALIGN_CENTER
                 ParagraphAlignment.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
-                ParagraphAlignment.LEFT -> Layout.Alignment.ALIGN_NORMAL
+                ParagraphAlignment.LEFT, ParagraphAlignment.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
             }
 
-            @Suppress("DEPRECATION")
-            val layout = StaticLayout(text, textPaint, usableWidth, layoutAlign, 1.32f, 0f, false)
+            val layout = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                StaticLayout.Builder.obtain(text, 0, text.length, textPaint, usableWidth)
+                    .setAlignment(layoutAlign)
+                    .setLineSpacing(0f, 1.32f)
+                    .setIncludePad(false)
+                    .apply {
+                        if (p.alignment == ParagraphAlignment.JUSTIFY) {
+                            setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+                        }
+                    }
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                StaticLayout(text, textPaint, usableWidth, layoutAlign, 1.32f, 0f, false)
+            }
 
             if (y + layout.height > A4_HEIGHT - marginBottom && y > marginTop) {
                 nextPage()

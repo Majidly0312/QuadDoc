@@ -85,11 +85,11 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.SavedStampEntity
 import com.example.ui.components.FormatTileIcon
 import com.example.ui.components.PasswordDialog
-import com.example.ui.theme.FormatDocx
-import com.example.ui.theme.FormatPdf
-import com.example.ui.theme.FormatPptx
-import com.example.ui.theme.FormatTxt
-import com.example.ui.theme.FormatXlsx
+import com.example.ui.theme.DocxBlue
+import com.example.ui.theme.PdfRed
+import com.example.ui.theme.PptxOrange
+import com.example.ui.theme.TxtIndigo
+import com.example.ui.theme.XlsxGreen
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.SuccessGreen
 
@@ -212,7 +212,7 @@ fun ToolsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 ToolCard(
                     icon = Icons.Outlined.MergeType,
-                    tint = FormatPdf,
+                    tint = PdfRed,
                     title = "PDF Birləşdir",
                     subtitle = "2+ PDF-i tək fayla",
                     onClick = { showMergeSheet = true },
@@ -220,7 +220,7 @@ fun ToolsScreen(
                 )
                 ToolCard(
                     icon = Icons.Outlined.CallSplit,
-                    tint = FormatPptx,
+                    tint = PptxOrange,
                     title = "PDF Ayır",
                     subtitle = "Seçilmiş səhifələr",
                     onClick = { showSplitSheet = true },
@@ -232,7 +232,7 @@ fun ToolsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 ToolCard(
                     icon = Icons.Outlined.DocumentScanner,
-                    tint = FormatDocx,
+                    tint = DocxBlue,
                     title = "Skan & Şəkil→PDF",
                     subtitle = "Kamera / Qalereya",
                     onClick = { showScanSheet = true },
@@ -240,7 +240,7 @@ fun ToolsScreen(
                 )
                 ToolCard(
                     icon = Icons.Outlined.Draw,
-                    tint = FormatXlsx,
+                    tint = XlsxGreen,
                     title = "İmza & Möhür",
                     subtitle = "PDF üzərinə vur",
                     onClick = { showSignPickPdf = true },
@@ -252,7 +252,7 @@ fun ToolsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 ToolCard(
                     icon = Icons.Outlined.BrandingWatermark,
-                    tint = FormatTxt,
+                    tint = TxtIndigo,
                     title = "Su Nişanı",
                     subtitle = if (watermarkConfig.enabled) "Aktiv • Pulsuz" else "Pulsuz tənzimlə",
                     onClick = onOpenWatermarkDesigner,
@@ -322,13 +322,13 @@ fun ToolsScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
-                                        color = if (st.kind == "SIGNATURE") FormatDocx.copy(alpha = 0.14f) else FormatXlsx.copy(alpha = 0.14f),
+                                        color = if (st.kind == "SIGNATURE") DocxBlue.copy(alpha = 0.14f) else XlsxGreen.copy(alpha = 0.14f),
                                         shape = RoundedCornerShape(8.dp),
                                     ) {
                                         Text(
                                             if (st.kind == "SIGNATURE") "İMZA" else "MÖHÜR",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (st.kind == "SIGNATURE") FormatDocx else FormatXlsx,
+                                            color = if (st.kind == "SIGNATURE") DocxBlue else XlsxGreen,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }

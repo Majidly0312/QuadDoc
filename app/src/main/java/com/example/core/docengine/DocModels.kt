@@ -3,19 +3,23 @@ package com.example.core.docengine
 import kotlin.math.abs
 import kotlin.math.round
 
-enum class ParagraphAlignment { LEFT, CENTER, RIGHT }
+enum class ParagraphAlignment { LEFT, CENTER, RIGHT, JUSTIFY }
 
 data class DocParagraph(
     val id: Long = nextId(),
     val text: String = "",
     val isBold: Boolean = false,
     val isItalic: Boolean = false,
+    val isUnderline: Boolean = false,
+    val isStrikethrough: Boolean = false,
     val isBullet: Boolean = false,
+    val isNumbered: Boolean = false,
     val headingLevel: Int = 0, // 0=body, 1=H1, 2=H2
     val alignment: ParagraphAlignment = ParagraphAlignment.LEFT,
     val textColorHex: String? = null, // e.g. "0F172A", "1D4ED8", "DC2626"
     val highlightHex: String? = null, // e.g. "FEF08A"
-    val fontSizeSp: Int? = null, // e.g. 12, 15, 18, 22
+    val fontSizeSp: Int? = null, // e.g. 12, 14, 16, 18, 22
+    val fontFamily: String? = null, // null/"Sans", "Serif", "Mono"
 ) {
     companion object {
         private var counter = 1L
@@ -26,8 +30,24 @@ data class DocParagraph(
 data class DocxContent(
     val paragraphs: List<DocParagraph>,
 ) {
-    fun toPlainText(): String = paragraphs.joinToString("\n") { p ->
-        if (p.isBullet && p.text.isNotBlank()) "• ${p.text}" else p.text
+    fun toPlainText(): String {
+        var num = 0
+        return paragraphs.joinToString("\n") { p ->
+            when {
+                p.isNumbered && p.text.isNotBlank() -> {
+                    num++
+                    "$num. ${p.text}"
+                }
+                p.isBullet && p.text.isNotBlank() -> {
+                    num = 0
+                    "• ${p.text}"
+                }
+                else -> {
+                    num = 0
+                    p.text
+                }
+            }
+        }
     }
 
     fun wordCount(): Int = paragraphs

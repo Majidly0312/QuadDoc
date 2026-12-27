@@ -12,7 +12,8 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Lightweight pure-Kotlin OOXML (.docx) reader and writer supporting headings, bold, italic,
- * bullets, alignment, text color, highlight color, and font size.
+ * underline, strikethrough, bullet & numbered lists, justify alignment, text color, highlight,
+ * font family, and font size.
  */
 object DocxEngine {
 
@@ -35,12 +36,16 @@ object DocxEngine {
                     var currentText = StringBuilder()
                     var currentBold = false
                     var currentItalic = false
+                    var currentUnderline = false
+                    var currentStrike = false
                     var currentBullet = false
+                    var currentNumbered = false
                     var currentHeading = 0
                     var currentAlign = ParagraphAlignment.LEFT
                     var currentColor: String? = null
                     var currentHighlight: String? = null
                     var currentFontSize: Int? = null
+                    var currentFontFamily: String? = null
 
                     while (eventType != XmlPullParser.END_DOCUMENT) {
                         val name = parser.name?.substringAfter(':') ?: ""
@@ -51,12 +56,16 @@ object DocxEngine {
                                     currentText = StringBuilder()
                                     currentBold = false
                                     currentItalic = false
+                                    currentUnderline = false
+                                    currentStrike = false
                                     currentBullet = false
+                                    currentNumbered = false
                                     currentHeading = 0
                                     currentAlign = ParagraphAlignment.LEFT
                                     currentColor = null
                                     currentHighlight = null
                                     currentFontSize = null
+                                    currentFontFamily = null
                                 }
                                 "rPr" -> inRunProps = true
                                 "b" -> if (inRunProps) {
@@ -66,6 +75,22 @@ object DocxEngine {
                                 "i" -> if (inRunProps) {
                                     val v = parser.getAttributeValue(null, "w:val")
                                     if (v != "0" && v != "false") currentItalic = true
+                                }
+                                "u" -> if (inRunProps) {
+                                    val v = parser.getAttributeValue(null, "w:val")
+                                    if (v != "none" && v != "0" && v != "false") currentUnderline = true
+                                }
+                                "strike" -> if (inRunProps) {
+                                    val v = parser.getAttributeValue(null, "w:val")
+                                    if (v != "0" && v != "false") currentStrike = true
+                                }
+                                "rFonts" -> if (inRunProps) {
+                                    val ascii = parser.getAttributeValue(null, "w:ascii").orEmpty().lowercase()
+                                    currentFontFamily = when {
+                                        ascii.contains("times") || ascii.contains("georgia") || ascii.contains("serif") -> "Serif"
+                                        ascii.contains("courier") || ascii.contains("consolas") || ascii.contains("mono") -> "Mono"
+                                        else -> null
+                                    }
                                 }
                                 "color" -> if (inRunProps) {
                                     val v = parser.getAttributeValue(null, "w:val")
@@ -85,7 +110,16 @@ object DocxEngine {
                                         currentFontSize = (halfPts / 2)
                                     }
                                 }
-                                "numPr" -> if (inParagraph) currentBullet = true
+                                "numId" -> if (inParagraph) {
+                                    val id = parser.getAttributeValue(null, "w:val")
+                                    if (id == "2") {
+                                        currentNumbered = true
+                                        currentBullet = false
+                                    } else if (id != "0") {
+                                        currentBullet = true
+                                    }
+                                }
+                                "numPr" -> if (inParagraph && !currentNumbered) currentBullet = true
                                 "pStyle" -> if (inParagraph) {
                                     val style = parser.getAttributeValue(null, "w:val").orEmpty().lowercase()
                                     when {
@@ -98,6 +132,7 @@ object DocxEngine {
                                     currentAlign = when (v) {
                                         "center" -> ParagraphAlignment.CENTER
                                         "right", "end" -> ParagraphAlignment.RIGHT
+                                        "both", "justify" -> ParagraphAlignment.JUSTIFY
                                         else -> ParagraphAlignment.LEFT
                                     }
                                 }
@@ -120,13 +155,17 @@ object DocxEngine {
                                                 text = currentText.toString(),
                                                 isBold = currentBold || currentHeading > 0,
                                                 isItalic = currentItalic,
-                                                isBullet = currentBullet,
+                                                isUnderline = currentUnderline,
+                                                isStrikethrough = currentStrike,
+                                                isBullet = currentBullet && !currentNumbered,
+                                                isNumbered = currentNumbered,
                                                 headingLevel = currentHeading,
                                                 alignment = currentAlign,
                                                 textColorHex = currentColor,
                                                 highlightHex = currentHighlight,
                                                 fontSizeSp = if (currentHeading == 0) currentFontSize else null,
-                                            )
+                                                fontFamily = currentFontFamily,
+                                            ),
                                         )
                                         inParagraph = false
                                     }
@@ -147,7 +186,7 @@ object DocxEngine {
         }
 
         return DocxContent(
-            if (paragraphs.isEmpty()) listOf(DocParagraph(text = "")) else paragraphs
+            if (paragraphs.isEmpty()) listOf(DocParagraph(text = "")) else paragraphs,
         )
     }
 
@@ -163,9 +202,14 @@ object DocxEngine {
                 val alignTag = when (p.alignment) {
                     ParagraphAlignment.CENTER -> "<w:jc w:val=\"center\"/>"
                     ParagraphAlignment.RIGHT -> "<w:jc w:val=\"right\"/>"
+                    ParagraphAlignment.JUSTIFY -> "<w:jc w:val=\"both\"/>"
                     ParagraphAlignment.LEFT -> ""
                 }
-                val numTag = if (p.isBullet) "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>" else ""
+                val numTag = when {
+                    p.isNumbered -> "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr>"
+                    p.isBullet -> "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>"
+                    else -> ""
+                }
                 val pPr = if (styleTag.isNotEmpty() || alignTag.isNotEmpty() || numTag.isNotEmpty()) {
                     "<w:pPr>$styleTag$numTag$alignTag</w:pPr>"
                 } else ""
@@ -177,10 +221,17 @@ object DocxEngine {
                         p.fontSizeSp != null -> (p.fontSizeSp * 2).coerceIn(18, 56)
                         else -> 22
                     }
+                    val fontName = when (p.fontFamily) {
+                        "Serif" -> "Times New Roman"
+                        "Mono" -> "Courier New"
+                        else -> "Calibri"
+                    }
                     append("<w:rPr>")
-                    append("<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/>")
+                    append("<w:rFonts w:ascii=\"$fontName\" w:hAnsi=\"$fontName\" w:cs=\"$fontName\"/>")
                     if (p.isBold || p.headingLevel > 0) append("<w:b/>")
                     if (p.isItalic) append("<w:i/>")
+                    if (p.isUnderline) append("<w:u w:val=\"single\"/>")
+                    if (p.isStrikethrough) append("<w:strike/>")
                     if (!p.textColorHex.isNullOrBlank()) {
                         append("<w:color w:val=\"${p.textColorHex.removePrefix("#")}\"/>")
                     }
@@ -240,11 +291,11 @@ object DocxEngine {
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/>
-    <w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/><w:color w:val="1D4ED8"/></w:rPr>
+    <w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/><w:color w:val="0F172A"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/>
-    <w:rPr><w:b/><w:sz w:val="26"/><w:szCs w:val="26"/><w:color w:val="0F172A"/></w:rPr>
+    <w:rPr><w:b/><w:sz w:val="26"/><w:szCs w:val="26"/><w:color w:val="1E293B"/></w:rPr>
   </w:style>
 </w:styles>"""
 
@@ -259,7 +310,17 @@ object DocxEngine {
       <w:pPr><w:ind w:left="540" w:hanging="260"/></w:pPr>
     </w:lvl>
   </w:abstractNum>
+  <w:abstractNum w:abstractNumId="1">
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:lvlText w:val="%1."/>
+      <w:lvlJc w:val="left"/>
+      <w:pPr><w:ind w:left="540" w:hanging="300"/></w:pPr>
+    </w:lvl>
+  </w:abstractNum>
   <w:num w:numId="1"><w:abstractNumId w:abstractNumId="0"/></w:num>
+  <w:num w:numId="2"><w:abstractNumId w:abstractNumId="1"/></w:num>
 </w:numbering>"""
 
         ZipOutputStream(FileOutputStream(file)).use { zip ->
