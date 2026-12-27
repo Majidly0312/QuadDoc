@@ -228,11 +228,14 @@ fun DocxTextEditorScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = com.example.ui.theme.NavyBrand,
+                    navigationIconContentColor = Color.White,
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
                 ),
                 navigationIcon = {
                     IconButton(onClick = handleBack, modifier = Modifier.testTag("editor_back_btn")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri", tint = Color.White)
                     }
                 },
                 title = {
@@ -240,6 +243,7 @@ fun DocxTextEditorScreen(
                         Text(
                             text = displayName,
                             style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -248,7 +252,8 @@ fun DocxTextEditorScreen(
                             Text(
                                 text = "Yadda saxlanmayıb",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = com.example.ui.theme.TealMint,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -258,12 +263,12 @@ fun DocxTextEditorScreen(
                         Icon(
                             Icons.Outlined.Save,
                             contentDescription = "Saxla",
-                            tint = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isDirty) com.example.ui.theme.TealMint else Color.White,
                         )
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu", tint = Color.White)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(

@@ -176,12 +176,14 @@ object DocxEngine {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             val fallback = runCatching {
-                FileInputStream(file).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (file.length() <= 1_000_000L) {
+                    FileInputStream(file).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else ""
             }.getOrDefault("")
             if (fallback.isNotBlank()) {
-                return DocxContent(fallback.lines().map { DocParagraph(text = it) })
+                return DocxContent(fallback.lines().take(500).map { DocParagraph(text = it) })
             }
         }
 

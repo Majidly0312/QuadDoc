@@ -10,6 +10,7 @@ import com.example.core.docengine.CsvEngine
 import com.example.core.docengine.DocParagraph
 import com.example.core.docengine.DocxContent
 import com.example.core.docengine.DocxEngine
+import com.example.core.docengine.OfficeFormatParsers
 import com.example.core.docengine.ParagraphAlignment
 import com.example.core.docengine.PdfCryptoEngine
 import com.example.core.docengine.PdfExportEngine
@@ -58,147 +59,181 @@ class DocumentRepository(
     suspend fun getById(id: Long): DocumentEntity? = withContext(Dispatchers.IO) { dao.getById(id) }
 
     suspend fun ensureStarterDocuments() = withContext(Dispatchers.IO) {
-        if (dao.folderCount() == 0) {
-            dao.insertFolder(FolderEntity(name = "Şəxsi", colorHex = "1D4ED8"))
-            dao.insertFolder(FolderEntity(name = "İş", colorHex = "059669"))
-            dao.insertFolder(FolderEntity(name = "Şablonlar", colorHex = "D97706"))
-        }
+        try {
+            if (dao.folderCount() == 0) {
+                dao.insertFolder(FolderEntity(name = "Şəxsi", colorHex = "0F2B46"))
+                dao.insertFolder(FolderEntity(name = "İş", colorHex = "00A47B"))
+                dao.insertFolder(FolderEntity(name = "Şablonlar", colorHex = "2563EB"))
+                dao.insertFolder(FolderEntity(name = "Skan Sənədlər", colorHex = "475569"))
+            }
 
-        if (prefs.isSeeded() || dao.count() > 0) return@withContext
-        val now = System.currentTimeMillis()
+            if (prefs.isSeeded() || dao.count() > 0) return@withContext
+            val now = System.currentTimeMillis()
 
-        // 1. Starter DOCX
-        val docxTpl = AzerbaijaniTemplates.all.first { it.id == "az_ise_qebul" }
-        val docxContent = docxTpl.docxBuilder!!.invoke(
-            mapOf(
-                "Şirkət və rəhbər" to "AzərTex MMC-nin direktoruna",
-                "Ad, soyad, ata adı" to "Kamran Əliyev",
-                "Vəzifə" to "Android Developer",
-                "Telefon" to "+994 50 555 12 34",
-                "Tarix" to "26.12.2026",
-            )
-        )
-        val docxFile = uniqueFile("Is_qebul_erizesi", "docx")
-        DocxEngine.write(docxFile, docxContent)
-        dao.insert(
-            DocumentEntity(
-                title = "İşə qəbul ərizəsi (Nümunə)",
-                fileName = docxFile.name,
-                extension = "docx",
-                localPath = docxFile.absolutePath,
-                sizeBytes = docxFile.length(),
-                folderName = "Şablonlar",
-                tagsCsv = "Rəsmi",
-                isFavorite = true,
-                pageOrItemCount = 1,
-                previewSnippet = "AzərTex MMC-nin direktoruna — Android Developer vəzifəsi üçün",
-                createdAt = now - 3600_000L * 2,
-                updatedAt = now - 3600_000L * 2,
-                lastOpenedAt = now - 600_000L,
-            )
-        )
-
-        // 2. Starter XLSX with chart-ready sales data
-        val salesTpl = AzerbaijaniTemplates.all.first { it.id == "az_satis_hesabati" }
-        val sheet = salesTpl.sheetBuilder!!.invoke(emptyMap())
-        val xlsxFile = uniqueFile("Satis_hesabati_2026", "xlsx")
-        XlsxEngine.write(xlsxFile, sheet)
-        dao.insert(
-            DocumentEntity(
-                title = "Aylıq satış hesabatı 2026",
-                fileName = xlsxFile.name,
-                extension = "xlsx",
-                localPath = xlsxFile.absolutePath,
-                sizeBytes = xlsxFile.length(),
-                folderName = "İş",
-                tagsCsv = "Hesabat",
-                isFavorite = false,
-                pageOrItemCount = sheet.rowCount,
-                previewSnippet = "=SUM, =IF, =MEDIAN formulaları və canlı qrafik hazır",
-                createdAt = now - 3600_000L * 5,
-                updatedAt = now - 3600_000L * 5,
-                lastOpenedAt = now - 1800_000L,
-            )
-        )
-
-        // 3. Starter PPTX with modern layouts
-        val pptxTpl = AzerbaijaniTemplates.all.first { it.id == "az_biznes_teqdimat" }
-        val pres = pptxTpl.pptxBuilder!!.invoke(emptyMap())
-        val pptxFile = uniqueFile("Layiha_teqdimati_2026", "pptx")
-        PptxEngine.write(pptxFile, pres)
-        dao.insert(
-            DocumentEntity(
-                title = "Layihə Təqdimatı 2026",
-                fileName = pptxFile.name,
-                extension = "pptx",
-                localPath = pptxFile.absolutePath,
-                sizeBytes = pptxFile.length(),
-                folderName = "İş",
-                tagsCsv = "Təcili",
-                isFavorite = true,
-                pageOrItemCount = pres.slides.size,
-                previewSnippet = "4 sxemli slayd • Proses addımları və statistika",
-                createdAt = now - 86_400_000L,
-                updatedAt = now - 86_400_000L,
-                lastOpenedAt = now - 5400_000L,
-            )
-        )
-
-        // 4. Starter PDF guide
-        val pdfFile = uniqueFile("QuadDoc_Beledci", "pdf")
-        PdfExportEngine.exportDocxToPdf(
-            outputFile = pdfFile,
-            title = "QuadDoc İstifadə Bələdçisi",
-            content = DocxContent(
-                listOf(
-                    DocParagraph(text = "QuadDoc — Tam Mobil Ofis Mərkəzi", headingLevel = 1, alignment = ParagraphAlignment.CENTER),
-                    DocParagraph(text = "Sürətli, yüngül və 100% cihazda saxlanılan sənəd redaktoru.", alignment = ParagraphAlignment.CENTER, isItalic = true),
-                    DocParagraph(text = ""),
-                    DocParagraph(text = "Yeni imkanlar", headingLevel = 2),
-                    DocParagraph(text = "PDF Birləşdirmə, Səhifə Ayırma, Şəkildən PDF və Skan filtrləri", isBullet = true),
-                    DocParagraph(text = "Barmaqla imza, rəsmi möhür, pulsuz xüsusi su nişanı və AES-256 parol", isBullet = true),
-                    DocParagraph(text = "DOCX Undo/Redo, şrift rəngi/ölçüsü, XLSX canlı qrafik və 10+ formula", isBullet = true),
-                    DocParagraph(text = "PPTX slayd sıralaması, sxemlər və 29+ Azərbaycan rəsmi blankı", isBullet = true),
+            // 1. Starter DOCX
+            runCatching {
+                val docxTpl = AzerbaijaniTemplates.all.firstOrNull { it.id == "az_ise_qebul" }
+                val docxContent = docxTpl?.docxBuilder?.invoke(
+                    mapOf(
+                        "Şirkət və rəhbər" to "AzərTex MMC-nin direktoruna",
+                        "Ad, soyad, ata adı" to "Kamran Əliyev",
+                        "Vəzifə" to "Android Developer",
+                        "Telefon" to "+994 50 555 12 34",
+                        "Tarix" to "26.12.2026",
+                    )
+                ) ?: DocxContent(
+                    listOf(
+                        DocParagraph(text = "İşə qəbul ərizəsi", headingLevel = 1),
+                        DocParagraph(text = "AzərTex MMC-nin direktoruna — Android Developer vəzifəsi üçün müraciət."),
+                    )
                 )
-            ),
-            watermark = WatermarkConfig(),
-        )
-        val pdfPages = PdfRenderHelper.pageCount(pdfFile).coerceAtLeast(1)
-        dao.insert(
-            DocumentEntity(
-                title = "QuadDoc İstifadə Bələdçisi",
-                fileName = pdfFile.name,
-                extension = "pdf",
-                localPath = pdfFile.absolutePath,
-                sizeBytes = pdfFile.length(),
-                folderName = "Şəxsi",
-                tagsCsv = "",
-                isFavorite = false,
-                pageOrItemCount = pdfPages,
-                previewSnippet = "Bütün PDF alətləri, şablonlar və məxfilik məlumatı",
-                createdAt = now - 86_400_000L * 2,
-                updatedAt = now - 86_400_000L * 2,
-                lastOpenedAt = now - 10_800_000L,
-            )
-        )
+                val docxFile = uniqueFile("Is_qebul_erizesi", "docx")
+                DocxEngine.write(docxFile, docxContent)
+                dao.insert(
+                    DocumentEntity(
+                        title = "İşə qəbul ərizəsi (Nümunə)",
+                        fileName = docxFile.name,
+                        extension = "docx",
+                        localPath = docxFile.absolutePath,
+                        sizeBytes = docxFile.length(),
+                        folderName = "Şablonlar",
+                        tagsCsv = "Rəsmi",
+                        isFavorite = true,
+                        pageOrItemCount = 1,
+                        previewSnippet = "AzərTex MMC-nin direktoruna — Android Developer vəzifəsi üçün",
+                        createdAt = now - 3600_000L * 2,
+                        updatedAt = now - 3600_000L * 2,
+                        lastOpenedAt = now - 600_000L,
+                    )
+                )
+            }
 
-        prefs.markSeeded()
+            // 2. Starter XLSX with chart-ready sales data
+            runCatching {
+                val salesTpl = AzerbaijaniTemplates.all.firstOrNull { it.id == "az_satis_hesabati" }
+                val sheet = salesTpl?.sheetBuilder?.invoke(emptyMap()) ?: XlsxEngine.emptySheet()
+                val xlsxFile = uniqueFile("Satis_hesabati_2026", "xlsx")
+                XlsxEngine.write(xlsxFile, sheet)
+                dao.insert(
+                    DocumentEntity(
+                        title = "Aylıq satış hesabatı 2026",
+                        fileName = xlsxFile.name,
+                        extension = "xlsx",
+                        localPath = xlsxFile.absolutePath,
+                        sizeBytes = xlsxFile.length(),
+                        folderName = "İş",
+                        tagsCsv = "Hesabat",
+                        isFavorite = false,
+                        pageOrItemCount = sheet.rowCount,
+                        previewSnippet = "=SUM, =IF, =MEDIAN formulaları və canlı qrafik hazır",
+                        createdAt = now - 3600_000L * 5,
+                        updatedAt = now - 3600_000L * 5,
+                        lastOpenedAt = now - 1800_000L,
+                    )
+                )
+            }
+
+            // 3. Starter PPTX (fixes renamed template ID crash: az_pitch_deck)
+            runCatching {
+                val pptxTpl = AzerbaijaniTemplates.all.firstOrNull { it.id == "az_pitch_deck" }
+                    ?: AzerbaijaniTemplates.all.firstOrNull { it.pptxBuilder != null }
+                val pres = pptxTpl?.pptxBuilder?.invoke(emptyMap()) ?: PptxEngine.defaultPresentation()
+                val pptxFile = uniqueFile("Layiha_teqdimati_2026", "pptx")
+                PptxEngine.write(pptxFile, pres)
+                dao.insert(
+                    DocumentEntity(
+                        title = "Layihə Təqdimatı 2026",
+                        fileName = pptxFile.name,
+                        extension = "pptx",
+                        localPath = pptxFile.absolutePath,
+                        sizeBytes = pptxFile.length(),
+                        folderName = "İş",
+                        tagsCsv = "Təcili",
+                        isFavorite = true,
+                        pageOrItemCount = pres.slides.size,
+                        previewSnippet = "${pres.slides.size} sxemli slayd • Proses addımları və statistika",
+                        createdAt = now - 86_400_000L,
+                        updatedAt = now - 86_400_000L,
+                        lastOpenedAt = now - 5400_000L,
+                    )
+                )
+            }
+
+            // 4. Starter PDF guide
+            runCatching {
+                val pdfFile = uniqueFile("QuadDoc_Beledci", "pdf")
+                PdfExportEngine.exportDocxToPdf(
+                    outputFile = pdfFile,
+                    title = "QuadDoc İstifadə Bələdçisi",
+                    content = DocxContent(
+                        listOf(
+                            DocParagraph(text = "QuadDoc — Mobil Ofis Paketi", headingLevel = 1, alignment = ParagraphAlignment.CENTER),
+                            DocParagraph(text = "Yüngül, sürətli və 100% cihazda saxlanılan sənəd redaktoru.", alignment = ParagraphAlignment.CENTER, isItalic = true),
+                            DocParagraph(text = ""),
+                            DocParagraph(text = "Dəstəklənən formatlar", headingLevel = 2),
+                            DocParagraph(text = "DOCX, DOC, RTF, ODT, TXT, MD mətn sənədləri", isBullet = true),
+                            DocParagraph(text = "XLSX, XLS, ODS, CSV, TSV cədvəllər və canlı qrafiklər", isBullet = true),
+                            DocParagraph(text = "PPTX, PPT, ODP təqdimatlar və slayd düzülüşləri", isBullet = true),
+                            DocParagraph(text = "PDF baxış, imza, möhür, skan, birləşdirmə, ayırma və AES-256 parol", isBullet = true),
+                            DocParagraph(text = ""),
+                            DocParagraph(text = "Əlavə imkanlar", headingLevel = 2),
+                            DocParagraph(text = "Pulsuz xüsusi su nişanı, çap və 29 Azərbaycan rəsmi blankı", isBullet = true),
+                            DocParagraph(text = "Qeydiyyat tələb olunmur — bütün fayllar yalnız telefonunuzda qalır.", isBullet = true),
+                        )
+                    ),
+                    watermark = WatermarkConfig(),
+                )
+                val pdfPages = PdfRenderHelper.pageCount(pdfFile).coerceAtLeast(1)
+                dao.insert(
+                    DocumentEntity(
+                        title = "QuadDoc İstifadə Bələdçisi",
+                        fileName = pdfFile.name,
+                        extension = "pdf",
+                        localPath = pdfFile.absolutePath,
+                        sizeBytes = pdfFile.length(),
+                        folderName = "Skan Sənədlər",
+                        tagsCsv = "Dəyişdirilib",
+                        isFavorite = false,
+                        pageOrItemCount = pdfPages,
+                        previewSnippet = "Bütün PDF alətləri, formatlar və məxfilik məlumatı",
+                        createdAt = now - 86_400_000L * 2,
+                        updatedAt = now - 86_400_000L * 2,
+                        lastOpenedAt = now - 10_800_000L,
+                    )
+                )
+            }
+
+            prefs.markSeeded()
+        } catch (_: Throwable) {
+            // Never crash on initial seeding
+        }
     }
 
     suspend fun createBlankDocument(format: DocFormat, title: String? = null): DocumentEntity = withContext(Dispatchers.IO) {
-        val cleanTitle = title?.trim()?.ifBlank { null } ?: when (format) {
-            DocFormat.DOCX -> "Yeni sənəd"
-            DocFormat.XLSX -> "Yeni cədvəl"
-            DocFormat.PPTX -> "Yeni təqdimat"
-            DocFormat.TXT -> "Yeni qeyd"
-            DocFormat.CSV -> "Yeni CSV cədvəl"
-            DocFormat.PDF -> "Yeni PDF sənəd"
+        val cleanTitle = title?.trim()?.ifBlank { null } ?: when {
+            format == DocFormat.DOCX || format == DocFormat.DOC || format == DocFormat.RTF || format == DocFormat.ODT -> "Yeni sənəd"
+            format == DocFormat.XLSX || format == DocFormat.XLS || format == DocFormat.ODS -> "Yeni cədvəl"
+            format == DocFormat.PPTX || format == DocFormat.PPT || format == DocFormat.ODP -> "Yeni təqdimat"
+            format == DocFormat.MD -> "Yeni Markdown qeyd"
+            format == DocFormat.TXT -> "Yeni qeyd"
+            format == DocFormat.CSV || format == DocFormat.TSV -> "Yeni ${format.label} cədvəl"
+            format == DocFormat.PDF -> "Yeni PDF sənəd"
+            else -> "Yeni sənəd"
         }
-        val file = uniqueFile(cleanTitle, format.ext)
+        val effectiveFormat = if (format.isLegacyReadConversion) {
+            when {
+                format.isWordLike -> DocFormat.DOCX
+                format.isSheetLike -> DocFormat.XLSX
+                format.isSlideLike -> DocFormat.PPTX
+                else -> format
+            }
+        } else format
+
+        val file = uniqueFile(cleanTitle, effectiveFormat.ext)
         var pagesOrItems = 1
         var snippet = ""
 
-        when (format) {
+        when (effectiveFormat) {
             DocFormat.DOCX -> {
                 val content = DocxContent(
                     listOf(
@@ -213,25 +248,31 @@ class DocumentRepository(
                 TxtEngine.write(file, DocxContent(listOf(DocParagraph(text = ""))))
                 snippet = "Sadə mətn faylı"
             }
+            DocFormat.MD -> {
+                OfficeFormatParsers.writeMarkdown(file, DocxContent(listOf(DocParagraph(text = cleanTitle, headingLevel = 1), DocParagraph(text = ""))))
+                snippet = "Markdown qeyd"
+            }
             DocFormat.XLSX -> {
                 val sheet = XlsxEngine.emptySheet()
                 XlsxEngine.write(file, sheet)
                 pagesOrItems = sheet.rowCount
                 snippet = "${sheet.rowCount}×${sheet.colCount} boş cədvəl"
             }
-            DocFormat.CSV -> {
+            DocFormat.CSV, DocFormat.TSV -> {
+                val delim = if (effectiveFormat == DocFormat.TSV) '\t' else ','
                 val sheet = SpreadsheetData(
-                    sheetName = "CSV",
+                    sheetName = effectiveFormat.label,
                     rows = listOf(
                         listOf("Ad", "Kateqoriya", "Miqdar", "Qeyd"),
                         listOf("", "", "", ""),
                         listOf("", "", "", ""),
                         listOf("", "", "", ""),
                     ),
+                    delimiter = delim,
                 )
                 CsvEngine.write(file, sheet)
                 pagesOrItems = sheet.rowCount
-                snippet = "CSV cədvəli"
+                snippet = "${effectiveFormat.label} cədvəli"
             }
             DocFormat.PPTX -> {
                 val pres = PptxContent(
@@ -262,13 +303,17 @@ class DocumentRepository(
                 pagesOrItems = 1
                 snippet = "PDF sənəd"
             }
+            else -> {
+                DocxEngine.write(file, DocxContent(listOf(DocParagraph(text = cleanTitle, headingLevel = 1))))
+                snippet = "Boş sənəd"
+            }
         }
 
         val now = System.currentTimeMillis()
         val entity = DocumentEntity(
             title = cleanTitle,
             fileName = file.name,
-            extension = format.ext,
+            extension = effectiveFormat.ext,
             localPath = file.absolutePath,
             sizeBytes = file.length(),
             folderName = "Şəxsi",
@@ -346,7 +391,7 @@ class DocumentRepository(
             }
             val mime = resolver.getType(uri)
             val extFromName = displayName.substringAfterLast('.', "").lowercase()
-            val format = if (extFromName in listOf("docx", "xlsx", "pptx", "pdf", "txt", "csv")) {
+            val format = if (extFromName in DocFormat.supportedExtensions) {
                 DocFormat.fromExtension(extFromName)
             } else {
                 DocFormat.fromMimeType(mime) ?: DocFormat.TXT
@@ -357,6 +402,11 @@ class DocumentRepository(
             resolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(dest).use { output -> input.copyTo(output) }
             } ?: return@withContext null
+
+            if (dest.length() == 0L) {
+                runCatching { dest.delete() }
+                return@withContext null
+            }
 
             val pages = if (format == DocFormat.PDF) PdfRenderHelper.pageCount(dest).coerceAtLeast(1) else 1
             val now = System.currentTimeMillis()
@@ -375,25 +425,44 @@ class DocumentRepository(
             )
             val id = dao.insert(entity)
             entity.copy(id = id)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
     suspend fun loadDocxOrTxt(entity: DocumentEntity): DocxContent = withContext(Dispatchers.IO) {
-        val file = File(entity.localPath)
-        if (DocFormat.fromExtension(entity.extension) == DocFormat.TXT) TxtEngine.read(file)
-        else DocxEngine.read(file)
+        try {
+            val file = File(entity.localPath)
+            if (!file.exists()) return@withContext DocxContent(listOf(DocParagraph(text = "Fayl cihazda tapılmadı.")))
+            when (DocFormat.fromExtension(entity.extension)) {
+                DocFormat.TXT -> TxtEngine.read(file)
+                DocFormat.MD -> OfficeFormatParsers.readMarkdown(file)
+                DocFormat.RTF -> OfficeFormatParsers.readRtf(file)
+                DocFormat.ODT -> OfficeFormatParsers.readOdt(file)
+                DocFormat.DOC -> OfficeFormatParsers.readLegacyBinaryAsDocx(file, "DOC")
+                else -> DocxEngine.read(file)
+            }
+        } catch (_: Throwable) {
+            DocxContent(listOf(DocParagraph(text = "Sənədi oxumaq mümkün olmadı.")))
+        }
     }
 
     suspend fun saveDocxOrTxt(entity: DocumentEntity, content: DocxContent): DocumentEntity =
         withContext(Dispatchers.IO) {
-            val file = File(entity.localPath)
-            if (DocFormat.fromExtension(entity.extension) == DocFormat.TXT) TxtEngine.write(file, content)
-            else DocxEngine.write(file, content)
+            val fmt = DocFormat.fromExtension(entity.extension)
+            val saveAsDocx = fmt.isLegacyReadConversion
+            val file = if (saveAsDocx) uniqueFile(entity.title, "docx") else File(entity.localPath)
+            when (if (saveAsDocx) DocFormat.DOCX else fmt) {
+                DocFormat.TXT -> TxtEngine.write(file, content)
+                DocFormat.MD -> OfficeFormatParsers.writeMarkdown(file, content)
+                else -> DocxEngine.write(file, content)
+            }
             val now = System.currentTimeMillis()
             val snippet = content.toPlainText().lineSequence().firstOrNull { it.isNotBlank() }?.take(80).orEmpty()
             val updated = entity.copy(
+                fileName = file.name,
+                extension = if (saveAsDocx) "docx" else entity.extension,
+                localPath = file.absolutePath,
                 sizeBytes = file.length(),
                 pageOrItemCount = (content.wordCount() / 220).coerceAtLeast(1),
                 previewSnippet = snippet.ifBlank { "${content.wordCount()} söz" },
@@ -405,18 +474,34 @@ class DocumentRepository(
         }
 
     suspend fun loadSpreadsheet(entity: DocumentEntity): SpreadsheetData = withContext(Dispatchers.IO) {
-        val file = File(entity.localPath)
-        if (DocFormat.fromExtension(entity.extension) == DocFormat.CSV) CsvEngine.read(file)
-        else XlsxEngine.read(file)
+        try {
+            val file = File(entity.localPath)
+            if (!file.exists()) return@withContext XlsxEngine.emptySheet()
+            when (DocFormat.fromExtension(entity.extension)) {
+                DocFormat.CSV, DocFormat.TSV -> CsvEngine.read(file)
+                DocFormat.ODS -> OfficeFormatParsers.readOds(file)
+                DocFormat.XLS -> OfficeFormatParsers.readLegacySpreadsheetFallback(file)
+                else -> XlsxEngine.read(file)
+            }
+        } catch (_: Throwable) {
+            XlsxEngine.emptySheet()
+        }
     }
 
     suspend fun saveSpreadsheet(entity: DocumentEntity, data: SpreadsheetData): DocumentEntity =
         withContext(Dispatchers.IO) {
-            val file = File(entity.localPath)
-            if (DocFormat.fromExtension(entity.extension) == DocFormat.CSV) CsvEngine.write(file, data)
-            else XlsxEngine.write(file, data)
+            val fmt = DocFormat.fromExtension(entity.extension)
+            val saveAsXlsx = fmt.isLegacyReadConversion
+            val file = if (saveAsXlsx) uniqueFile(entity.title, "xlsx") else File(entity.localPath)
+            when (if (saveAsXlsx) DocFormat.XLSX else fmt) {
+                DocFormat.CSV, DocFormat.TSV -> CsvEngine.write(file, data)
+                else -> XlsxEngine.write(file, data)
+            }
             val now = System.currentTimeMillis()
             val updated = entity.copy(
+                fileName = file.name,
+                extension = if (saveAsXlsx) "xlsx" else entity.extension,
+                localPath = file.absolutePath,
                 sizeBytes = file.length(),
                 pageOrItemCount = data.rowCount,
                 previewSnippet = "${data.rowCount} sətir × ${data.colCount} sütun",
@@ -428,15 +513,30 @@ class DocumentRepository(
         }
 
     suspend fun loadPptx(entity: DocumentEntity): PptxContent = withContext(Dispatchers.IO) {
-        PptxEngine.read(File(entity.localPath))
+        try {
+            val file = File(entity.localPath)
+            if (!file.exists()) return@withContext PptxEngine.defaultPresentation()
+            when (DocFormat.fromExtension(entity.extension)) {
+                DocFormat.ODP -> OfficeFormatParsers.readOdp(file)
+                DocFormat.PPT -> OfficeFormatParsers.readLegacyPptFallback(file)
+                else -> PptxEngine.read(file)
+            }
+        } catch (_: Throwable) {
+            PptxEngine.defaultPresentation()
+        }
     }
 
     suspend fun savePptx(entity: DocumentEntity, content: PptxContent): DocumentEntity =
         withContext(Dispatchers.IO) {
-            val file = File(entity.localPath)
+            val fmt = DocFormat.fromExtension(entity.extension)
+            val saveAsPptx = fmt.isLegacyReadConversion
+            val file = if (saveAsPptx) uniqueFile(entity.title, "pptx") else File(entity.localPath)
             PptxEngine.write(file, content)
             val now = System.currentTimeMillis()
             val updated = entity.copy(
+                fileName = file.name,
+                extension = if (saveAsPptx) "pptx" else entity.extension,
+                localPath = file.absolutePath,
                 sizeBytes = file.length(),
                 pageOrItemCount = content.slides.size,
                 previewSnippet = "${content.slides.size} slayd • ${content.slides.firstOrNull()?.title.orEmpty()}",
@@ -459,16 +559,14 @@ class DocumentRepository(
         else File(exportsDir, "${sanitizeFileName(entity.title)}.pdf")
 
         try {
-            when (format) {
-                DocFormat.DOCX -> PdfExportEngine.exportDocxToPdf(outFile, entity.title, DocxEngine.read(File(entity.localPath)), watermark)
-                DocFormat.TXT -> PdfExportEngine.exportDocxToPdf(outFile, entity.title, TxtEngine.read(File(entity.localPath)), watermark)
-                DocFormat.XLSX -> PdfExportEngine.exportSpreadsheetToPdf(outFile, entity.title, XlsxEngine.read(File(entity.localPath)), watermark, includeChart = true)
-                DocFormat.CSV -> PdfExportEngine.exportSpreadsheetToPdf(outFile, entity.title, CsvEngine.read(File(entity.localPath)), watermark, includeChart = true)
-                DocFormat.PPTX -> PdfExportEngine.exportPptxToPdf(outFile, entity.title, PptxEngine.read(File(entity.localPath)), watermark)
-                DocFormat.PDF -> return@withContext entity
+            when {
+                format.isWordLike -> PdfExportEngine.exportDocxToPdf(outFile, entity.title, loadDocxOrTxt(entity), watermark)
+                format.isSheetLike -> PdfExportEngine.exportSpreadsheetToPdf(outFile, entity.title, loadSpreadsheet(entity), watermark, includeChart = true)
+                format.isSlideLike -> PdfExportEngine.exportPptxToPdf(outFile, entity.title, loadPptx(entity), watermark)
+                else -> return@withContext entity
             }
             insertPdfEntity(outFile, "${entity.title} (PDF)", entity.folderName, "${format.label} faylından çevrilib", addAsDocument)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -632,17 +730,21 @@ class DocumentRepository(
     // ==================== SHARE, PRINT & EXPORT ====================
 
     fun shareDocument(entity: DocumentEntity, overrideFile: File? = null) {
-        val file = overrideFile ?: File(entity.localPath)
-        if (!file.exists()) return
-        val format = DocFormat.fromExtension(entity.extension)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = if (entity.isEncrypted && overrideFile == null) "application/octet-stream" else format.mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, entity.title)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            val file = overrideFile ?: File(entity.localPath)
+            if (!file.exists()) return
+            val format = DocFormat.fromExtension(entity.extension)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = if (entity.isEncrypted && overrideFile == null) "application/octet-stream" else format.mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, entity.title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Sənədi paylaş").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        } catch (_: Throwable) {
+            // Ignored safely — caller shows Snackbar if needed
         }
-        context.startActivity(Intent.createChooser(intent, "Sənədi paylaş").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
     }
 
     suspend fun printDocument(entity: DocumentEntity, decryptedFile: File? = null): Boolean {

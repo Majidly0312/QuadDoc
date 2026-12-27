@@ -162,10 +162,15 @@ fun PptxEditorScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = com.example.ui.theme.NavyBrand,
+                    navigationIconContentColor = Color.White,
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
+                ),
                 navigationIcon = {
                     IconButton(onClick = handleBack, modifier = Modifier.testTag("editor_back_btn")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri", tint = Color.White)
                     }
                 },
                 title = {
@@ -173,32 +178,35 @@ fun PptxEditorScreen(
                         Text(
                             text = displayName,
                             style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (isDirty) "Slayd ${safeIdx + 1}/${content.slides.size} • Yadda saxlanmayıb"
+                            text = if (isDirty) "Slayd ${safeIdx + 1}/${content.slides.size} • Saxlanmayıb"
                             else "Slayd ${safeIdx + 1} / ${content.slides.size}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isDirty) com.example.ui.theme.TealMint else Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
                 actions = {
                     IconButton(onClick = { slideshowMode = true }, modifier = Modifier.testTag("pptx_play_btn")) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = "Təqdimata başla", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = "Təqdimata başla", tint = com.example.ui.theme.TealMint)
                     }
                     IconButton(onClick = onSave, modifier = Modifier.testTag("editor_save_btn")) {
                         Icon(
                             Icons.Outlined.Save,
                             contentDescription = "Saxla",
-                            tint = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isDirty) com.example.ui.theme.TealMint else Color.White,
                         )
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu", tint = Color.White)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(

@@ -187,11 +187,21 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
             arrayOf(
                 "application/pdf",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/msword",
+                "application/rtf",
+                "text/rtf",
+                "application/vnd.oasis.opendocument.text",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-excel",
+                "application/vnd.oasis.opendocument.spreadsheet",
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "application/vnd.ms-powerpoint",
+                "application/vnd.oasis.opendocument.presentation",
                 "text/plain",
+                "text/markdown",
                 "text/csv",
                 "text/comma-separated-values",
+                "text/tab-separated-values",
             )
         )
     }
@@ -339,8 +349,9 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                             if (uiState.selectedTab == MainTab.HOME || uiState.selectedTab == MainTab.FILES) {
                                 FloatingActionButton(
                                     onClick = { showCreateDialog = true },
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    containerColor = com.example.ui.theme.TealMint,
+                                    contentColor = androidx.compose.ui.graphics.Color.White,
                                     modifier = Modifier.testTag("fab_create_doc"),
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = "Yeni sənəd yarat")
@@ -376,10 +387,18 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                                         contentDescription = tab.labelAz,
                                                     )
                                                 },
-                                                label = { Text(tab.labelAz, maxLines = 1) },
+                                                label = {
+                                                    Text(
+                                                        tab.labelAz,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                    )
+                                                },
                                                 colors = NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    selectedIconColor = MaterialTheme.colorScheme.secondary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.secondary,
                                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -455,6 +474,10 @@ private fun QuadDocApp(viewModel: QuadDocViewModel) {
                                                 onImportClick = ::launchImportPicker,
                                                 onOpenTools = { viewModel.selectTab(MainTab.TOOLS) },
                                                 onOpenTemplates = { viewModel.selectTab(MainTab.TEMPLATES) },
+                                                onOpenFolder = { folder ->
+                                                    viewModel.setSelectedFolder(folder)
+                                                    viewModel.selectTab(MainTab.FILES)
+                                                },
                                                 onOpenPro = { viewModel.setShowProSheet(true) },
                                                 onOpenDoc = viewModel::openDocument,
                                                 onToggleFavorite = viewModel::toggleFavorite,

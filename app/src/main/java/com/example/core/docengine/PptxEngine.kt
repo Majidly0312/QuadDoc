@@ -47,7 +47,7 @@ object PptxEngine {
                 }
                 PptxContent(slides)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             defaultPresentation()
         }
     }

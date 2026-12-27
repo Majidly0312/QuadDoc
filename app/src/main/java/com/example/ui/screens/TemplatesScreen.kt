@@ -49,15 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.templates.AzerbaijaniTemplates
 import com.example.data.templates.DocTemplate
 import com.example.data.templates.TemplateCategory
@@ -76,7 +71,6 @@ fun TemplatesScreen(
     var activeTemplate by remember { mutableStateOf<DocTemplate?>(null) }
 
     val templates = remember(selectedCategory) { AzerbaijaniTemplates.byCategory(selectedCategory) }
-    val heroPreview = if (LocalInspectionMode.current) painterResource(R.drawable.img_templates_hero) else null
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -98,65 +92,50 @@ fun TemplatesScreen(
             }
         }
 
-        // Hero Banner with generated editorial art
+        // Lightweight vector hero banner (zero bitmap decoding overhead on low-RAM phones)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 7.5f)
-                    .clip(RoundedCornerShape(20.dp)),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                com.example.ui.theme.NavyBrand,
+                                com.example.ui.theme.TealMintDeep,
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                AsyncImage(
-                    model = R.drawable.img_templates_hero,
-                    contentDescription = "Azərbaycan rəsmi sənəd şablonları",
-                    placeholder = heroPreview,
-                    error = heroPreview,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF0A162C).copy(alpha = 0.88f),
-                                    Color(0xFF0A162C).copy(alpha = 0.25f),
-                                )
-                            )
-                        )
-                        .padding(18.dp),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.68f)
-                            .align(Alignment.CenterStart),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(99.dp),
                     ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(99.dp),
-                        ) {
-                            Text(
-                                text = "AZ • ${AzerbaijaniTemplates.all.size} HAZIR BLANK",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Ərizə, Etibarnamə, Müqavilə və CV",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "AZ • ${AzerbaijaniTemplates.all.size} HAZIR BLANK",
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Bütün şablonlar oflayn işləyir və redaktə oluna bilir.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Ərizə, Etibarnamə, Müqavilə və CV",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Bütün şablonlar oflayn işləyir və birbaşa PDF-ə çevrilir.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.88f),
+                        maxLines = 2,
+                    )
                 }
             }
         }

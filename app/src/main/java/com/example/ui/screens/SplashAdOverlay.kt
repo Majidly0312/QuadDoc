@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,16 +48,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.QuadDocLogoMark
 import com.example.ui.components.QuadDocWordmark
-import com.example.ui.theme.EmeraldBrand
+import com.example.ui.theme.CanvasLight
 import com.example.ui.theme.GoldAccent
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.OnEmeraldDark
+import com.example.ui.theme.InkMutedLight
+import com.example.ui.theme.NavyBrand
+import com.example.ui.theme.TealMint
+import com.example.ui.theme.TealMintDeep
+import com.example.ui.theme.TealMintSoft
 import kotlinx.coroutines.delay
 
 /**
- * Showcase-styled 5-second App Open Ad overlay — NO instant skip button!
- * Locks Back press during the 5-second countdown, then unlocks a prominent 56dp
- * "Reklamı bağla və davam et" button.
+ * Lightweight, crisp brand-matched 5-second App Open Ad overlay.
+ * NO instant skip button — locks Back press for 5 seconds, then unlocks a prominent 56dp close button.
  */
 @Composable
 fun SplashAdOverlay(
@@ -90,80 +90,54 @@ fun SplashAdOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(CanvasLight)
             .testTag("splash_ad_overlay"),
     ) {
-        // Subtle architectural diagonal emerald sheen matching QuadDoc showcase screen #1
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawPath(
-                path = Path().apply {
-                    moveTo(w * 0.35f, 0f)
-                    lineTo(w, 0f)
-                    lineTo(w, h * 0.52f)
-                    lineTo(w * 0.1f, h * 0.72f)
-                    close()
-                },
-                color = Color(0xFF153222).copy(alpha = 0.28f),
-            )
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, h * 0.65f)
-                    lineTo(w * 0.65f, h)
-                    lineTo(0f, h)
-                    close()
-                },
-                color = Color(0xFF11291C).copy(alpha = 0.24f),
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar: honest AdMob label + locked countdown indicator (NO skip button!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = Color(0xFFE6EEF6),
                     shape = RoundedCornerShape(99.dp),
                 ) {
                     Text(
                         text = if (isProUser) "DƏSTƏK REKLAMI" else "REKLAM • ADMOB",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFB5C4BF),
+                        color = NavyBrand,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
 
                 Surface(
-                    color = if (canClose) EmeraldBrand.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                    color = if (canClose) TealMintSoft else Color(0xFFE2E8F0),
                     shape = RoundedCornerShape(99.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = if (canClose) Icons.Outlined.Close else Icons.Outlined.LockClock,
                             contentDescription = null,
-                            tint = if (canClose) EmeraldBrand else Color.White,
-                            modifier = Modifier.size(14.dp),
+                            tint = if (canClose) TealMintDeep else NavyBrand,
+                            modifier = Modifier.size(13.dp),
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (canClose) "Hazırdır" else "$secondsLeft san.",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (canClose) EmeraldBrand else Color.White,
+                            color = if (canClose) TealMintDeep else NavyBrand,
                         )
                     }
                 }
@@ -171,49 +145,47 @@ fun SplashAdOverlay(
 
             Spacer(Modifier.weight(1f))
 
-            // Centered QuadDoc Brand Showcase
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 380.dp),
+                modifier = Modifier.widthIn(max = 360.dp),
             ) {
-                QuadDocLogoMark(size = 96.dp)
-                Spacer(Modifier.height(18.dp))
-                QuadDocWordmark(fontSize = 36.sp)
-                Spacer(Modifier.height(6.dp))
+                QuadDocLogoMark(size = 84.dp)
+                Spacer(Modifier.height(14.dp))
+                QuadDocWordmark(fontSize = 30.sp)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Bax. Redaktə et. Daha çox.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xFFA9B9B3),
-                    letterSpacing = 0.6.sp,
+                    text = "Mobil Ofis Paketi",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NavyBrand.copy(alpha = 0.78f),
                 )
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
 
                 LinearProgressIndicator(
                     progress = { progress },
-                    color = EmeraldBrand,
-                    trackColor = Color.White.copy(alpha = 0.12f),
+                    color = TealMint,
+                    trackColor = Color(0xFFDDE5EE),
                     modifier = Modifier
-                        .width(148.dp)
+                        .width(156.dp)
                         .height(5.dp)
                         .clip(RoundedCornerShape(99.dp)),
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = if (canClose) {
                         "Reklam tamamlandı — davam edə bilərsiniz."
                     } else if (isProUser) {
-                        "Pro dəstək reklamı • $secondsLeft saniyə qaldı"
+                        "Pro dəstək reklamı • $secondsLeft san. qaldı"
                     } else {
-                        "Pulsuz istifadə üçün reklam • $secondsLeft saniyə qaldı"
+                        "Pulsuz istifadə üçün reklam • $secondsLeft san. qaldı"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF93A59E),
+                    color = InkMutedLight,
                     textAlign = TextAlign.Center,
                 )
 
                 if (!isProUser) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     TextButton(
                         onClick = {
                             if (canClose) {
@@ -223,11 +195,12 @@ fun SplashAdOverlay(
                         },
                         enabled = canClose,
                     ) {
-                        Icon(Icons.Outlined.WorkspacePremium, null, tint = GoldAccent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Outlined.WorkspacePremium, null, tint = GoldAccent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = "Pro plan haqqında",
-                            color = if (canClose) GoldAccent else GoldAccent.copy(alpha = 0.45f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (canClose) NavyBrand else InkMutedLight.copy(alpha = 0.55f),
                         )
                     }
                 }
@@ -235,23 +208,22 @@ fun SplashAdOverlay(
 
             Spacer(Modifier.weight(1f))
 
-            // Prominent 56dp Close button — unlocked ONLY at 0 seconds
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 420.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = onDismiss,
                     enabled = canClose,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldBrand,
-                        contentColor = OnEmeraldDark,
-                        disabledContainerColor = Color.White.copy(alpha = 0.1f),
-                        disabledContentColor = Color.White.copy(alpha = 0.55f),
+                        containerColor = NavyBrand,
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFFCBD5E1),
+                        disabledContentColor = NavyBrand.copy(alpha = 0.65f),
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -276,18 +248,13 @@ fun SplashAdOverlay(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.VerifiedUser,
-                        contentDescription = null,
-                        tint = EmeraldBrand,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Icon(Icons.Outlined.VerifiedUser, null, tint = TealMintDeep, modifier = Modifier.size(13.dp))
                     Text(
                         text = "Login yoxdur • Su nişanı pulsuz • Oflayn",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8CA099),
+                        color = InkMutedLight,
                     )
                 }
             }

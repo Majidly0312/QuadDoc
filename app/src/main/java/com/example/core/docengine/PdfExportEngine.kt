@@ -503,35 +503,54 @@ object PdfExportEngine {
 
 object PdfRenderHelper {
     fun pageCount(file: File): Int {
-        if (!file.exists()) return 0
+        if (!file.exists() || file.length() == 0L) return 0
         return try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer -> renderer.pageCount }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             0
         }
     }
 
-    fun renderPage(file: File, pageIndex: Int, targetWidth: Int = 1080): Bitmap? {
-        if (!file.exists()) return null
+    fun renderPage(file: File, pageIndex: Int, targetWidth: Int = 920): Bitmap? {
+        if (!file.exists() || file.length() == 0L) return null
+        var bitmap: Bitmap? = null
         return try {
+            val safeTargetW = targetWidth.coerceIn(240, LowRamHelper.pdfPreviewWidth(null))
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex !in 0 until renderer.pageCount) return null
                     renderer.openPage(pageIndex).use { page ->
-                        val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1)
-                        val outW = targetWidth.coerceAtLeast(100)
-                        val outH = (page.height * scale).toInt().coerceAtLeast(100)
-                        val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val pw = page.width.coerceAtLeast(1)
+                        val ph = page.height.coerceAtLeast(1)
+                        val scale = safeTargetW.toFloat() / pw
+                        var outW = safeTargetW.coerceAtLeast(120)
+                        var outH = (ph * scale).toInt().coerceAtLeast(120)
+                        // Prevent excessive tall bitmaps from causing OOM on low-RAM phones
+                        val maxH = if (LowRamHelper.isLowRam(null)) 1150 else 1500
+                        if (outH > maxH) {
+                            val ratio = maxH.toFloat() / outH
+                            outW = (outW * ratio).toInt().coerceAtLeast(100)
+                            outH = maxH
+                        }
+                        bitmap = try {
+                            Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                        } catch (_: OutOfMemoryError) {
+                            val halfW = (outW / 2).coerceAtLeast(100)
+                            val halfH = (outH / 2).coerceAtLeast(100)
+                            Bitmap.createBitmap(halfW, halfH, Bitmap.Config.RGB_565)
+                        }
+                        bitmap!!.eraseColor(Color.WHITE)
+                        page.render(bitmap!!, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bitmap
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            runCatching { bitmap?.recycle() }
             null
         }
     }
 }
+

@@ -94,29 +94,30 @@ import com.example.core.model.DocFormat
 import com.example.core.model.formatFileSize
 import com.example.data.local.DocumentEntity
 import com.example.data.local.FolderEntity
-import com.example.ui.theme.EmeraldBrand
-import com.example.ui.theme.EmeraldBrandDeep
-import com.example.ui.theme.EmeraldGlow
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.NavyBrand
+import com.example.ui.theme.NavyBrandSoft
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TealMint
+import com.example.ui.theme.TealMintDeep
+import com.example.ui.theme.TealMintSoft
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val PRESET_TAGS = listOf("Təcili", "İmzalı", "Qaralama", "Hesabat", "Müqavilə", "Rəsmi")
-val FOLDER_COLORS = listOf("22C55E", "2563EB", "E05334", "E03A3A", "8B5CF6", "14B8A6")
+val PRESET_TAGS = listOf("Təcili", "İmzalı", "Dəyişdirilib", "Hesabat", "Müqavilə", "Rəsmi")
+val FOLDER_COLORS = listOf("0F2B46", "00A47B", "2563EB", "EA580C", "DC2626", "475569")
 
-fun parseHexSafe(hex: String, fallback: Color = EmeraldBrand): Color =
+fun parseHexSafe(hex: String, fallback: Color = NavyBrand): Color =
     runCatching { Color("#${hex.removePrefix("#")}".toColorInt()) }.getOrDefault(fallback)
 
-fun formatIcon(format: DocFormat): ImageVector = when (format) {
-    DocFormat.DOCX -> Icons.Outlined.Description
-    DocFormat.XLSX -> Icons.Filled.GridOn
-    DocFormat.PPTX -> Icons.Filled.Slideshow
-    DocFormat.PDF -> Icons.Filled.PictureAsPdf
-    DocFormat.TXT -> Icons.Outlined.Description
-    DocFormat.CSV -> Icons.Outlined.TableChart
+fun formatIcon(format: DocFormat): ImageVector = when {
+    format == DocFormat.PDF -> Icons.Filled.PictureAsPdf
+    format == DocFormat.CSV || format == DocFormat.TSV -> Icons.Outlined.TableChart
+    format.isSheetLike -> Icons.Filled.GridOn
+    format.isSlideLike -> Icons.Filled.Slideshow
+    else -> Icons.Outlined.Description
 }
 
 fun formatRelativeDate(timestamp: Long): String {
@@ -134,159 +135,160 @@ fun formatRelativeDate(timestamp: Long): String {
 }
 
 /**
- * Pure geometric QuadDoc brand mark matching the showcase:
- * white folded page + emerald corner flap + bold emerald Q ring and tail.
+ * Segmented geometric square "Q" brand mark with folded top-right corner & diagonal tail
+ * in Deep Navy (#0F2B46) to Vibrant Mint-Teal (#00C897) gradient.
  */
 @Composable
 fun QuadDocLogoMark(
     size: Dp = 72.dp,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = LocalIsDarkTheme.current
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
+        val pad = w * 0.08f
+        val thick = w * 0.16f
+        val gap = w * 0.055f
+        val midX = w * 0.5f
+        val midY = h * 0.5f
+        val right = w - pad
+        val bottom = h - pad
+        val r = w * 0.09f
+        val fold = w * 0.23f
 
-        // Folded white document page path
-        val foldX = w * 0.56f
-        val foldY = h * 0.14f
-        val docRight = w * 0.72f
-        val docLeft = w * 0.12f
-        val docBottom = h * 0.80f
-        val docTop = h * 0.14f
-        val r = w * 0.08f
-
-        val docPath = Path().apply {
-            moveTo(docLeft + r, docTop)
-            lineTo(foldX, docTop)
-            lineTo(docRight, docTop + (docRight - foldX))
-            lineTo(docRight, docBottom - r)
-            quadraticTo(docRight, docBottom, docRight - r, docBottom)
-            lineTo(docLeft + r, docBottom)
-            quadraticTo(docLeft, docBottom, docLeft, docBottom - r)
-            lineTo(docLeft, docTop + r)
-            quadraticTo(docLeft, docTop, docLeft + r, docTop)
+        // 1. Top-left L segment (Deep Navy -> Steel Teal)
+        val tl = Path().apply {
+            moveTo(pad + r, pad)
+            lineTo(midX - gap / 2f, pad)
+            lineTo(midX - gap / 2f, pad + thick)
+            lineTo(pad + thick, pad + thick)
+            lineTo(pad + thick, midY - gap / 2f)
+            lineTo(pad, midY - gap / 2f)
+            lineTo(pad, pad + r)
+            quadraticTo(pad, pad, pad + r, pad)
             close()
         }
         drawPath(
-            path = docPath,
+            path = tl,
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFFFFFFF), Color(0xFFD9E3DF)),
-                start = Offset(docLeft, docTop),
-                end = Offset(docRight, docBottom),
+                colors = listOf(NavyBrand, NavyBrandSoft),
+                start = Offset(pad, pad),
+                end = Offset(midX, midY),
             ),
         )
-        if (!isDark) {
-            drawPath(
-                path = docPath,
-                color = Color(0x220F1715),
-                style = Stroke(width = w * 0.015f),
-            )
-        }
 
-        // Emerald green top-right corner flap
-        val flapPath = Path().apply {
-            moveTo(foldX, foldY)
-            lineTo(docRight, docTop + (docRight - foldX))
-            lineTo(foldX + w * 0.03f, docTop + (docRight - foldX))
-            quadraticTo(foldX, docTop + (docRight - foldX), foldX, docTop + (docRight - foldX) - w * 0.03f)
+        // 2. Bottom-left L segment (Deep Navy)
+        val bl = Path().apply {
+            moveTo(pad, midY + gap / 2f)
+            lineTo(pad + thick, midY + gap / 2f)
+            lineTo(pad + thick, bottom - thick)
+            lineTo(midX - gap / 2f, bottom - thick)
+            lineTo(midX - gap / 2f, bottom)
+            lineTo(pad + r, bottom)
+            quadraticTo(pad, bottom, pad, bottom - r)
             close()
         }
-        drawPath(path = flapPath, color = EmeraldBrand)
+        drawPath(path = bl, color = NavyBrand)
 
-        // Minimal document lines
-        val lineColor = Color(0xFF3E4B47)
-        val lineH = h * 0.055f
-        val lx = docLeft + w * 0.09f
-        drawRoundRect(
-            color = lineColor,
-            topLeft = Offset(lx, h * 0.30f),
-            size = Size(w * 0.25f, lineH),
-            cornerRadius = CornerRadius(lineH / 2f),
-        )
-        drawRoundRect(
-            color = lineColor.copy(alpha = 0.85f),
-            topLeft = Offset(lx, h * 0.41f),
-            size = Size(w * 0.20f, lineH),
-            cornerRadius = CornerRadius(lineH / 2f),
-        )
-        drawRoundRect(
-            color = lineColor.copy(alpha = 0.7f),
-            topLeft = Offset(lx, h * 0.52f),
-            size = Size(w * 0.14f, lineH),
-            cornerRadius = CornerRadius(lineH / 2f),
-        )
-
-        // Subtle cutout halo behind emerald Q ring for crisp depth
-        val qCx = w * 0.63f
-        val qCy = h * 0.62f
-        val qOuterR = w * 0.26f
-        val qInnerR = w * 0.135f
-        drawCircle(
-            color = if (isDark) Color(0xFF0D1211) else Color(0xFFF3F6F4),
-            radius = qOuterR + w * 0.035f,
-            center = Offset(qCx, qCy),
-        )
-
-        // Emerald Q outer ring (even-odd)
-        val ringPath = Path().apply {
-            fillType = PathFillType.EvenOdd
-            addOval(androidx.compose.ui.geometry.Rect(qCx - qOuterR, qCy - qOuterR, qCx + qOuterR, qCy + qOuterR))
-            addOval(androidx.compose.ui.geometry.Rect(qCx - qInnerR, qCy - qInnerR, qCx + qInnerR, qCy + qInnerR))
+        // 3. Top-right folded corner segment (Cyan -> Mint-Teal)
+        val tr = Path().apply {
+            moveTo(midX + gap / 2f, pad)
+            lineTo(right - fold, pad)
+            lineTo(right, pad + fold)
+            lineTo(right, midY - gap / 2f)
+            lineTo(right - thick, midY - gap / 2f)
+            lineTo(right - thick, pad + fold)
+            lineTo(right - fold, pad + fold)
+            lineTo(right - fold, pad + thick)
+            lineTo(midX + gap / 2f, pad + thick)
+            close()
         }
         drawPath(
-            path = ringPath,
+            path = tr,
             brush = Brush.linearGradient(
-                colors = listOf(EmeraldGlow, EmeraldBrand, EmeraldBrandDeep),
-                start = Offset(qCx - qOuterR, qCy - qOuterR),
-                end = Offset(qCx + qOuterR, qCy + qOuterR),
+                colors = listOf(Color(0xFF00B8D4), TealMint),
+                start = Offset(midX, pad),
+                end = Offset(right, midY),
             ),
         )
 
-        // Diagonal Q tail stroke
-        drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(EmeraldBrand, EmeraldBrandDeep),
-                start = Offset(qCx + w * 0.05f, qCy + w * 0.07f),
-                end = Offset(w * 0.89f, h * 0.88f),
+        // Folded triangle flap in Deep Navy
+        val flap = Path().apply {
+            moveTo(right - fold, pad)
+            lineTo(right, pad + fold)
+            lineTo(right - fold, pad + fold)
+            close()
+        }
+        drawPath(path = flap, color = NavyBrand)
+
+        // 4. Bottom-right segment (Mint-Teal)
+        val br = Path().apply {
+            moveTo(right - thick, midY + gap / 2f)
+            lineTo(right, midY + gap / 2f)
+            lineTo(right, bottom - r)
+            quadraticTo(right, bottom, right - r, bottom)
+            lineTo(midX + gap / 2f, bottom)
+            lineTo(midX + gap / 2f, bottom - thick)
+            lineTo(right - thick, bottom - thick)
+            close()
+        }
+        drawPath(
+            path = br,
+            brush = Brush.verticalGradient(
+                colors = listOf(TealMint, TealMintDeep),
+                startY = midY,
+                endY = bottom,
             ),
-            start = Offset(qCx + w * 0.05f, qCy + w * 0.07f),
-            end = Offset(w * 0.89f, h * 0.88f),
-            strokeWidth = w * 0.11f,
-            cap = StrokeCap.Round,
+        )
+
+        // 5. Diagonal Q tail (Deep Navy -> Mint-Teal)
+        val tailStart = Offset(midX - w * 0.02f, midY + h * 0.06f)
+        val tailEnd = Offset(right + w * 0.02f, bottom + h * 0.01f)
+        val tail = Path().apply {
+            moveTo(tailStart.x, tailStart.y)
+            lineTo(tailStart.x + thick * 0.92f, tailStart.y)
+            lineTo(tailEnd.x, tailEnd.y)
+            lineTo(tailEnd.x - thick * 0.92f, tailEnd.y)
+            close()
+        }
+        drawPath(
+            path = tail,
+            brush = Brush.linearGradient(
+                colors = listOf(NavyBrand, TealMint),
+                start = tailStart,
+                end = tailEnd,
+            ),
         )
     }
 }
 
 /**
- * Two-tone QuadDoc wordmark ("Quad" white/ink + "Doc" emerald green).
+ * Clean brand wordmark matching the guide: "QUAD" (ExtraBold) + "DOC" (Regular/Medium).
  */
 @Composable
 fun QuadDocWordmark(
-    fontSize: TextUnit = 22.sp,
+    fontSize: TextUnit = 20.sp,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val baseColor = if (isDark) Color.White else NavyBrand
     Text(
         text = buildAnnotatedString {
-            withStyle(
-                SpanStyle(
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.ExtraBold,
-                ),
-            ) {
-                append("Quad")
+            withStyle(SpanStyle(color = baseColor, fontWeight = FontWeight.ExtraBold)) {
+                append("QUAD")
             }
             withStyle(
                 SpanStyle(
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.ExtraBold,
-                ),
+                    color = if (isDark) TealMint else NavyBrand,
+                    fontWeight = FontWeight.Normal,
+                )
             ) {
-                append("Doc")
+                append("DOC")
             }
         },
         fontSize = fontSize,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = 0.5.sp,
+        maxLines = 1,
         modifier = modifier,
     )
 }
@@ -347,37 +349,21 @@ fun FormatTileIcon(
             drawPath(path = flap, color = Color.White.copy(alpha = 0.28f))
         }
 
-        val isPdfOrCsv = format == DocFormat.PDF || format == DocFormat.CSV
+        val isLongGlyph = format.shortGlyph.length >= 2
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(top = (size * 0.06f).dp),
         ) {
-            if (format == DocFormat.PDF) {
-                Icon(
-                    imageVector = Icons.Outlined.PictureAsPdf,
-                    contentDescription = format.label,
-                    tint = Color.White.copy(alpha = 0.94f),
-                    modifier = Modifier.size((size * 0.34f).dp),
-                )
-                Text(
-                    text = "PDF",
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = (size * 0.19f).sp,
-                    lineHeight = (size * 0.20f).sp,
-                    letterSpacing = 0.3.sp,
-                )
-            } else {
-                Text(
-                    text = format.shortGlyph,
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = (size * (if (isPdfOrCsv) 0.24f else 0.44f)).sp,
-                    letterSpacing = (-0.5).sp,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = format.shortGlyph,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = (size * (if (isLongGlyph) 0.22f else 0.42f)).sp,
+                letterSpacing = (-0.3).sp,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -1026,13 +1012,22 @@ fun CreateDocumentDialog(
 ) {
     var selected by remember { mutableStateOf(DocFormat.DOCX) }
     var title by remember { mutableStateOf("") }
-    val options = listOf(DocFormat.DOCX, DocFormat.XLSX, DocFormat.PPTX, DocFormat.TXT, DocFormat.CSV)
+    val options = listOf(
+        DocFormat.DOCX,
+        DocFormat.XLSX,
+        DocFormat.PPTX,
+        DocFormat.TXT,
+        DocFormat.MD,
+        DocFormat.CSV,
+        DocFormat.TSV,
+        DocFormat.PDF,
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Yeni sənəd yarat") },
+        title = { Text("Yeni sənəd yarat", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -1040,8 +1035,12 @@ fun CreateDocumentDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    options.forEach { fmt ->
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.height(260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(options.size) { i ->
+                        val fmt = options[i]
                         val active = fmt == selected
                         Surface(
                             modifier = Modifier
@@ -1054,14 +1053,20 @@ fun CreateDocumentDialog(
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                FormatTileIcon(format = fmt, size = 34)
+                                FormatTileIcon(format = fmt, size = 32)
                                 Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(fmt.label, style = MaterialTheme.typography.titleSmall)
-                                    Text(fmt.descriptionAz, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(fmt.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                    Text(
+                                        fmt.descriptionAz,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

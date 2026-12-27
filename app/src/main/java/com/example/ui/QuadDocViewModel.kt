@@ -122,12 +122,13 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
         var list = docs
         list = when (state.formatFilter) {
             FormatFilter.ALL -> list
-            FormatFilter.DOCX -> list.filter { it.extension.equals("docx", true) }
-            FormatFilter.XLSX -> list.filter { it.extension.equals("xlsx", true) }
-            FormatFilter.PPTX -> list.filter { it.extension.equals("pptx", true) }
+            FormatFilter.DOCX -> list.filter { DocFormat.fromExtension(it.extension).let { f -> f == DocFormat.DOCX || f == DocFormat.DOC || f == DocFormat.RTF || f == DocFormat.ODT } }
+            FormatFilter.XLSX -> list.filter { DocFormat.fromExtension(it.extension).let { f -> f == DocFormat.XLSX || f == DocFormat.XLS || f == DocFormat.ODS } }
+            FormatFilter.PPTX -> list.filter { DocFormat.fromExtension(it.extension).let { f -> f == DocFormat.PPTX || f == DocFormat.PPT || f == DocFormat.ODP } }
             FormatFilter.PDF -> list.filter { it.extension.equals("pdf", true) }
             FormatFilter.TXT_CSV -> list.filter {
-                it.extension.equals("txt", true) || it.extension.equals("csv", true)
+                val e = it.extension.lowercase()
+                e == "txt" || e == "csv" || e == "tsv" || e == "md"
             }
             FormatFilter.FAVORITES -> list.filter { it.isFavorite }
         }
@@ -154,7 +155,13 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        viewModelScope.launch { repository.ensureStarterDocuments() }
+        viewModelScope.launch {
+            try {
+                repository.ensureStarterDocuments()
+            } catch (_: Throwable) {
+                notify("İlkin sənədlər hazırlanmadı")
+            }
+        }
     }
 
     fun selectTab(tab: MainTab) = _uiState.update { it.copy(selectedTab = tab) }
@@ -231,16 +238,31 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            repository.markOpened(doc.id)
-            val format = DocFormat.fromExtension(doc.extension)
-            val editor = when (format) {
-                DocFormat.DOCX, DocFormat.TXT -> ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc))
-                DocFormat.XLSX, DocFormat.CSV -> ActiveEditor.SheetEditor(doc, repository.loadSpreadsheet(doc))
-                DocFormat.PPTX -> ActiveEditor.SlideEditor(doc, repository.loadPptx(doc))
-                DocFormat.PDF -> ActiveEditor.PdfViewer(doc)
+            try {
+                val file = File(doc.localPath)
+                if (!file.exists()) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    notify("Fayl cihazda tapılmadı")
+                    return@launch
+                }
+                repository.markOpened(doc.id)
+                val format = DocFormat.fromExtension(doc.extension)
+                val editor = when {
+                    format == DocFormat.PDF -> ActiveEditor.PdfViewer(doc)
+                    format.isWordLike -> ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc))
+                    format.isSheetLike -> ActiveEditor.SheetEditor(doc, repository.loadSpreadsheet(doc))
+                    format.isSlideLike -> ActiveEditor.SlideEditor(doc, repository.loadPptx(doc))
+                    else -> ActiveEditor.TextEditor(doc, repository.loadDocxOrTxt(doc))
+                }
+                _activeEditor.value = editor
+                if (format.isLegacyReadConversion) {
+                    notify("${format.label} baxış rejimində açıldı (yadda saxladıqda müasir formata çevrilir)")
+                }
+            } catch (_: Throwable) {
+                notify("Faylı açmaq mümkün olmadı — format zədələnmiş ola bilər")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
-            _activeEditor.value = editor
-            _uiState.update { it.copy(isBusy = false) }
         }
     }
 
@@ -284,31 +306,46 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     fun createBlank(format: DocFormat, title: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val created = repository.createBlankDocument(format, title)
-            _uiState.update { it.copy(isBusy = false) }
-            openDocument(created)
+            try {
+                val created = repository.createBlankDocument(format, title)
+                openDocument(created)
+            } catch (_: Throwable) {
+                notify("Yeni sənəd yaratmaq alınmadı")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun createFromTemplate(template: DocTemplate, fields: Map<String, String>) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val created = repository.createFromTemplate(template, fields)
-            _uiState.update { it.copy(isBusy = false) }
-            notify("Şablondan yaradıldı: ${created.title}")
-            openDocument(created)
+            try {
+                val created = repository.createFromTemplate(template, fields)
+                notify("Şablondan yaradıldı: ${created.title}")
+                openDocument(created)
+            } catch (_: Throwable) {
+                notify("Şablondan yaratmaq alınmadı")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun importDocument(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val imported = repository.importFromUri(uri)
-            _uiState.update { it.copy(isBusy = false) }
-            if (imported != null) {
-                notify("Fayl əlavə edildi: ${imported.title}")
-                openDocument(imported)
-            } else notify("Faylı açmaq mümkün olmadı")
+            try {
+                val imported = repository.importFromUri(uri)
+                if (imported != null) {
+                    notify("Fayl əlavə edildi: ${imported.title}")
+                    openDocument(imported)
+                } else notify("Faylı açmaq mümkün olmadı")
+            } catch (_: Throwable) {
+                notify("Fayl idxalı zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -335,25 +372,29 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveActiveDocument(onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
-            when (val current = _activeEditor.value) {
-                is ActiveEditor.TextEditor -> {
-                    val saved = repository.saveDocxOrTxt(current.doc, current.content)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    notify("Yadda saxlanıldı")
+            try {
+                when (val current = _activeEditor.value) {
+                    is ActiveEditor.TextEditor -> {
+                        val saved = repository.saveDocxOrTxt(current.doc, current.content)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        notify("Yadda saxlanıldı")
+                    }
+                    is ActiveEditor.SheetEditor -> {
+                        val saved = repository.saveSpreadsheet(current.doc, current.data)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        notify("Cədvəl yadda saxlanıldı")
+                    }
+                    is ActiveEditor.SlideEditor -> {
+                        val saved = repository.savePptx(current.doc, current.content)
+                        _activeEditor.value = current.copy(doc = saved, isDirty = false)
+                        notify("Təqdimat yadda saxlanıldı")
+                    }
+                    else -> Unit
                 }
-                is ActiveEditor.SheetEditor -> {
-                    val saved = repository.saveSpreadsheet(current.doc, current.data)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    notify("Cədvəl yadda saxlanıldı")
-                }
-                is ActiveEditor.SlideEditor -> {
-                    val saved = repository.savePptx(current.doc, current.content)
-                    _activeEditor.value = current.copy(doc = saved, isDirty = false)
-                    notify("Təqdimat yadda saxlanıldı")
-                }
-                else -> Unit
+                onSaved?.invoke()
+            } catch (_: Throwable) {
+                notify("Yadda saxlama zamanı xəta baş verdi")
             }
-            onSaved?.invoke()
         }
     }
 
@@ -404,36 +445,51 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     fun mergePdfs(docs: List<DocumentEntity>, outputTitle: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val result = repository.mergePdfs(docs, outputTitle)
-            _uiState.update { it.copy(isBusy = false) }
-            if (result != null) {
-                notify("PDF-lər birləşdirildi: ${result.title}")
-                openDocument(result)
-            } else notify("Birləşdirmə zamanı xəta baş verdi")
+            try {
+                val result = repository.mergePdfs(docs, outputTitle)
+                if (result != null) {
+                    notify("PDF-lər birləşdirildi: ${result.title}")
+                    openDocument(result)
+                } else notify("Birləşdirmə zamanı xəta baş verdi")
+            } catch (_: Throwable) {
+                notify("Birləşdirmə zamanı yaddaş çatışmadı")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun splitPdf(doc: DocumentEntity, pageIndices: List<Int>, outputTitle: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val result = repository.splitPdf(doc, pageIndices, outputTitle)
-            _uiState.update { it.copy(isBusy = false) }
-            if (result != null) {
-                notify("Səhifələr ayrıldı: ${result.title}")
-                openDocument(result)
-            } else notify("PDF ayırma alınmadı")
+            try {
+                val result = repository.splitPdf(doc, pageIndices, outputTitle)
+                if (result != null) {
+                    notify("Səhifələr ayrıldı: ${result.title}")
+                    openDocument(result)
+                } else notify("PDF ayırma alınmadı")
+            } catch (_: Throwable) {
+                notify("PDF ayırma zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun createPdfFromImages(uris: List<Uri>, title: String, filter: ScanFilter) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val result = repository.imagesToPdf(uris, title, filter)
-            _uiState.update { it.copy(isBusy = false) }
-            if (result != null) {
-                notify("Skan PDF yaradıldı (${uris.size} səhifə)")
-                openDocument(result)
-            } else notify("Şəkillərdən PDF yaratmaq alınmadı")
+            try {
+                val result = repository.imagesToPdf(uris, title, filter)
+                if (result != null) {
+                    notify("Skan PDF yaradıldı (${uris.size} səhifə)")
+                    openDocument(result)
+                } else notify("Şəkillərdən PDF yaratmaq alınmadı")
+            } catch (_: Throwable) {
+                notify("Skan zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -450,50 +506,69 @@ class QuadDocViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            if (saveToLibrary) repository.saveStampBitmap(name, kind, bitmap)
-            val result = repository.applyStampToPdf(targetDoc, bitmap, pageIndex, xFraction, yFraction, widthFraction)
-            _uiState.update { it.copy(isBusy = false) }
-            if (result != null) {
-                notify("İmza/möhür tətbiq edildi")
-                openDocument(result)
-            } else notify("İmzanı yerləşdirmək alınmadı")
+            try {
+                if (saveToLibrary) repository.saveStampBitmap(name, kind, bitmap)
+                val result = repository.applyStampToPdf(targetDoc, bitmap, pageIndex, xFraction, yFraction, widthFraction)
+                if (result != null) {
+                    notify("İmza/möhür tətbiq edildi")
+                    openDocument(result)
+                } else notify("İmzanı yerləşdirmək alınmadı")
+            } catch (_: Throwable) {
+                notify("İmza tətbiq olunarkən xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun saveStampOnly(name: String, kind: String, bitmap: Bitmap) {
         viewModelScope.launch {
-            repository.saveStampBitmap(name, kind, bitmap)
-            notify(if (kind == "SIGNATURE") "İmza saxlanıldı" else "Möhür saxlanıldı")
+            try {
+                repository.saveStampBitmap(name, kind, bitmap)
+                notify(if (kind == "SIGNATURE") "İmza saxlanıldı" else "Möhür saxlanıldı")
+            } catch (_: Throwable) {
+                notify("İmzanı saxlamaq alınmadı")
+            }
         }
     }
 
     fun deleteSavedStamp(stamp: SavedStampEntity) {
-        viewModelScope.launch { repository.deleteSavedStamp(stamp) }
+        viewModelScope.launch { runCatching { repository.deleteSavedStamp(stamp) } }
     }
 
     fun applyWatermarkToPdf(doc: DocumentEntity, config: WatermarkConfig) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val result = repository.applyWatermarkToExistingPdf(doc, config)
-            _uiState.update { it.copy(isBusy = false) }
-            if (result != null) {
-                notify("Su nişanı PDF-ə əlavə edildi")
-                openDocument(result)
-            } else notify("Su nişanı tətbiq olunmadı")
+            try {
+                val result = repository.applyWatermarkToExistingPdf(doc, config)
+                if (result != null) {
+                    notify("Su nişanı PDF-ə əlavə edildi")
+                    openDocument(result)
+                } else notify("Su nişanı tətbiq olunmadı")
+            } catch (_: Throwable) {
+                notify("Su nişanı zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun encryptPdf(doc: DocumentEntity, password: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val updated = repository.encryptPdfDocument(doc, password)
-            _uiState.update { it.copy(isBusy = false) }
-            if (updated != null) {
-                notify("PDF AES-256 parol ilə qorundu")
-                if ((_activeEditor.value as? ActiveEditor.PdfViewer)?.doc?.id == doc.id) {
-                    closeEditor()
-                }
-            } else notify("Şifrələmə alınmadı")
+            try {
+                val updated = repository.encryptPdfDocument(doc, password)
+                if (updated != null) {
+                    notify("PDF AES-256 parol ilə qorundu")
+                    if ((_activeEditor.value as? ActiveEditor.PdfViewer)?.doc?.id == doc.id) {
+                        closeEditor()
+                    }
+                } else notify("Şifrələmə alınmadı")
+            } catch (_: Throwable) {
+                notify("Şifrələmə zamanı xəta baş verdi")
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 

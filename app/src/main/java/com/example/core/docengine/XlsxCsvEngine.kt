@@ -96,7 +96,7 @@ object XlsxEngine {
                 }
                 SpreadsheetData(sheetName = "Səhifə 1", rows = rows)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptySheet()
         }
     }
@@ -258,10 +258,18 @@ object CsvEngine {
         if (text.isBlank()) return XlsxEngine.emptySheet()
 
         val firstLine = text.lineSequence().firstOrNull().orEmpty()
-        val delimiter = if (firstLine.count { it == ';' } > firstLine.count { it == ',' }) ';' else ','
+        val tabCount = firstLine.count { it == '\t' }
+        val semiCount = firstLine.count { it == ';' }
+        val commaCount = firstLine.count { it == ',' }
+        val isTsv = file.extension.equals("tsv", ignoreCase = true) || (tabCount > semiCount && tabCount > commaCount)
+        val delimiter = when {
+            isTsv -> '\t'
+            semiCount > commaCount -> ';'
+            else -> ','
+        }
 
         val parsedRows = mutableListOf<List<String>>()
-        for (line in text.lines()) {
+        for (line in text.lines().take(400)) {
             if (line.isBlank() && parsedRows.isNotEmpty()) continue
             parsedRows.add(parseCsvLine(line, delimiter))
         }
@@ -269,7 +277,7 @@ object CsvEngine {
         val normalized = parsedRows.map { r ->
             if (r.size >= cols) r else r + List(cols - r.size) { "" }
         }.ifEmpty { List(8) { List(cols) { "" } } }
-        return SpreadsheetData(sheetName = "CSV", rows = normalized, delimiter = delimiter)
+        return SpreadsheetData(sheetName = if (isTsv) "TSV" else "CSV", rows = normalized, delimiter = delimiter)
     }
 
     fun write(file: File, data: SpreadsheetData) {

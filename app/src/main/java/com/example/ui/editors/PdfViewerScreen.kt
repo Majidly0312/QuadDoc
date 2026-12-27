@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.outlined.NavigateNext
 import androidx.compose.material.icons.outlined.BrandingWatermark
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -55,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,17 +67,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.docengine.LowRamHelper
 import com.example.core.docengine.PdfRenderHelper
 import com.example.data.local.DocumentEntity
+import com.example.ui.theme.NavyBrand
+import com.example.ui.theme.TealMint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -97,6 +102,8 @@ fun PdfViewerScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val previewWidth = remember(context) { LowRamHelper.pdfPreviewWidth(context) }
 
     var totalPages by remember(effectiveFilePath) { mutableIntStateOf(doc.pageOrItemCount.coerceAtLeast(1)) }
     var currentPage by remember(effectiveFilePath) { mutableIntStateOf(0) }
@@ -113,11 +120,21 @@ fun PdfViewerScreen(
 
     LaunchedEffect(effectiveFilePath, currentPage) {
         loading = true
+        val oldBmp = bitmap
         val bmp = withContext(Dispatchers.IO) {
-            PdfRenderHelper.renderPage(File(effectiveFilePath), currentPage, targetWidth = 1080)
+            PdfRenderHelper.renderPage(File(effectiveFilePath), currentPage, targetWidth = previewWidth)
         }
         bitmap = bmp
         loading = false
+        if (oldBmp != null && oldBmp !== bmp && !oldBmp.isRecycled) {
+            runCatching { oldBmp.recycle() }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            bitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
+        }
     }
 
     val displayName = if (doc.title.endsWith(".pdf", true)) doc.title else "${doc.title}.pdf"
@@ -125,11 +142,17 @@ fun PdfViewerScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
+            // Deep Navy top bar with vibrant Mint-Teal Edit/Sign button matching Image 1 (Right Phone)
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = NavyBrand,
+                    navigationIconContentColor = Color.White,
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("editor_back_btn")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Geri", tint = Color.White)
                     }
                 },
                 title = {
@@ -137,24 +160,42 @@ fun PdfViewerScreen(
                         Text(
                             text = displayName,
                             style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Səhifə ${currentPage + 1} / $totalPages" + if (isEncrypted) " • AES-256 Parollu" else "",
+                            text = "Səhifə ${currentPage + 1}/$totalPages" + if (isEncrypted) " • Parollu" else "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = { onOpenSignStamp(totalPages) }, modifier = Modifier.testTag("pdf_sign_btn")) {
-                        Icon(Icons.Outlined.Draw, contentDescription = "İmza & Möhür", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = onShare) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Paylaş", tint = Color.White)
+                    }
+                    Surface(
+                        color = TealMint,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenSignStamp(totalPages) }
+                            .testTag("pdf_sign_btn"),
+                    ) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "İmza & Möhür", tint = Color.White, modifier = Modifier.size(19.dp))
+                        }
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Menyu", tint = Color.White)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
@@ -186,11 +227,6 @@ fun PdfViewerScreen(
                                 onClick = { menuOpen = false; onPrint() },
                             )
                             DropdownMenuItem(
-                                text = { Text("Paylaş") },
-                                leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                                onClick = { menuOpen = false; onShare() },
-                            )
-                            DropdownMenuItem(
                                 text = { Text("Cihaza ixrac et") },
                                 leadingIcon = { Icon(Icons.Outlined.Download, null) },
                                 onClick = { menuOpen = false; onExport() },
@@ -200,133 +236,130 @@ fun PdfViewerScreen(
                 },
             )
         },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.navigationBarsPadding()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PdfToolPill(Icons.Outlined.Draw, "İmza/Möhür") { onOpenSignStamp(totalPages) }
-                        PdfToolPill(Icons.Outlined.BrandingWatermark, "Su nişanı") { onOpenWatermark() }
-                        PdfToolPill(Icons.Outlined.EditNote, "Qeyd") { showNotesSheet = true }
-                        PdfToolPill(
-                            if (isEncrypted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                            if (isEncrypted) "Kilidi aç" else "Parol",
-                        ) { if (isEncrypted) onUnlockPermanent() else onLockPdf() }
-                        PdfToolPill(Icons.Outlined.Print, "Çap") { onPrint() }
-                    }
-                }
-            }
-        },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Sleek Page Stepper + Zoom Pill Strip
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (currentPage > 0) currentPage-- }, enabled = currentPage > 0) {
-                            Icon(Icons.AutoMirrored.Outlined.NavigateBefore, contentDescription = "Əvvəlki səhifə")
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Compact Page & Zoom Bar
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { if (currentPage > 0) currentPage-- }, enabled = currentPage > 0) {
+                                Icon(Icons.AutoMirrored.Outlined.NavigateBefore, contentDescription = "Əvvəlki")
+                            }
                             Text(
                                 text = "${currentPage + 1} / $totalPages",
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            IconButton(onClick = { if (currentPage < totalPages - 1) currentPage++ }, enabled = currentPage < totalPages - 1) {
+                                Icon(Icons.AutoMirrored.Outlined.NavigateNext, contentDescription = "Növbəti")
+                            }
                         }
-                        IconButton(onClick = { if (currentPage < totalPages - 1) currentPage++ }, enabled = currentPage < totalPages - 1) {
-                            Icon(Icons.AutoMirrored.Outlined.NavigateNext, contentDescription = "Növbəti səhifə")
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { zoom = (zoom - 0.25f).coerceAtLeast(1f) }, enabled = zoom > 1f) {
+                                Icon(Icons.Outlined.ZoomOut, contentDescription = "Kiçilt", modifier = Modifier.size(19.dp))
+                            }
+                            Text(
+                                text = "${(zoom * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { zoom = if (zoom < 1.5f) 1.5f else 1f }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                            IconButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2.25f) }, enabled = zoom < 2.25f) {
+                                Icon(Icons.Outlined.ZoomIn, contentDescription = "Böyüt", modifier = Modifier.size(19.dp))
+                            }
                         }
                     }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { zoom = (zoom - 0.25f).coerceAtLeast(1f) }, enabled = zoom > 1f) {
-                            Icon(Icons.Outlined.ZoomOut, contentDescription = "Kiçilt")
-                        }
-                        Text(
-                            text = "${(zoom * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { zoom = if (zoom < 1.5f) 1.5f else 1f }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                // Crisp White PDF Canvas
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        loading -> CircularProgressIndicator(color = TealMint)
+                        bitmap == null || bitmap?.isRecycled == true -> Text(
+                            "PDF səhifəsi açıla bilmədi.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        IconButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2.5f) }, enabled = zoom < 2.5f) {
-                            Icon(Icons.Outlined.ZoomIn, contentDescription = "Böyüt")
+                        else -> {
+                            val vScroll = rememberScrollState()
+                            val hScroll = rememberScrollState()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(vScroll)
+                                    .horizontalScroll(hScroll)
+                                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 92.dp),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth(zoom.coerceAtMost(1f))
+                                        .then(
+                                            if (zoom > 1f) Modifier.width((340 * zoom).dp) else Modifier,
+                                        ),
+                                ) {
+                                    Image(
+                                        bitmap = bitmap!!.asImageBitmap(),
+                                        contentDescription = "PDF səhifə ${currentPage + 1}",
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Crisp White PDF Page Floating on Obsidian Studio Canvas
-            Box(
+            // Floating White Rounded Bottom Action Pill matching Image 1 (Right Phone)
+            Surface(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 4.dp,
             ) {
-                when {
-                    loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    bitmap == null -> Text(
-                        "PDF səhifəsi açıla bilmədi.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    else -> {
-                        val vScroll = rememberScrollState()
-                        val hScroll = rememberScrollState()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(vScroll)
-                                .horizontalScroll(hScroll)
-                                .padding(14.dp),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color.White,
-                                modifier = Modifier
-                                    .shadow(8.dp, RoundedCornerShape(6.dp))
-                                    .fillMaxWidth(zoom.coerceAtMost(1f))
-                                    .then(
-                                        if (zoom > 1f) Modifier.width((360 * zoom).dp) else Modifier,
-                                    ),
-                            ) {
-                                Image(
-                                    bitmap = bitmap!!.asImageBitmap(),
-                                    contentDescription = "PDF səhifə ${currentPage + 1}",
-                                    contentScale = ContentScale.FillWidth,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FloatingPillAction(Icons.Outlined.BrandingWatermark, "Su nişanı") { onOpenWatermark() }
+                    FloatingPillAction(Icons.Outlined.EditNote, "Qeyd") { showNotesSheet = true }
+                    FloatingPillAction(Icons.Outlined.Draw, "İmza") { onOpenSignStamp(totalPages) }
+                    FloatingPillAction(
+                        if (isEncrypted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                        if (isEncrypted) "Aç" else "Parol",
+                    ) { if (isEncrypted) onUnlockPermanent() else onLockPdf() }
+                    FloatingPillAction(Icons.Outlined.Print, "Çap") { onPrint() }
                 }
             }
         }
@@ -366,23 +399,23 @@ fun PdfViewerScreen(
 }
 
 @Composable
-private fun PdfToolPill(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
+private fun FloatingPillAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(10.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-        }
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

@@ -48,6 +48,39 @@ enum class DocFormat(
         lightTint = DocxTintLight,
         darkTint = DocxTintDark,
     ),
+    DOC(
+        ext = "doc",
+        label = "DOC",
+        shortGlyph = "DOC",
+        descriptionAz = "Word (köhnə)",
+        mimeType = "application/msword",
+        accent = DocxBlue,
+        accentDeep = DocxBlueDark,
+        lightTint = DocxTintLight,
+        darkTint = DocxTintDark,
+    ),
+    RTF(
+        ext = "rtf",
+        label = "RTF",
+        shortGlyph = "RTF",
+        descriptionAz = "Zəngin mətn",
+        mimeType = "application/rtf",
+        accent = DocxBlue,
+        accentDeep = DocxBlueDark,
+        lightTint = DocxTintLight,
+        darkTint = DocxTintDark,
+    ),
+    ODT(
+        ext = "odt",
+        label = "ODT",
+        shortGlyph = "ODT",
+        descriptionAz = "OpenDoc mətn",
+        mimeType = "application/vnd.oasis.opendocument.text",
+        accent = DocxBlue,
+        accentDeep = DocxBlueDark,
+        lightTint = DocxTintLight,
+        darkTint = DocxTintDark,
+    ),
     XLSX(
         ext = "xlsx",
         label = "XLSX",
@@ -59,12 +92,56 @@ enum class DocFormat(
         lightTint = XlsxTintLight,
         darkTint = XlsxTintDark,
     ),
+    XLS(
+        ext = "xls",
+        label = "XLS",
+        shortGlyph = "XLS",
+        descriptionAz = "Excel (köhnə)",
+        mimeType = "application/vnd.ms-excel",
+        accent = XlsxGreen,
+        accentDeep = XlsxGreenDark,
+        lightTint = XlsxTintLight,
+        darkTint = XlsxTintDark,
+    ),
+    ODS(
+        ext = "ods",
+        label = "ODS",
+        shortGlyph = "ODS",
+        descriptionAz = "OpenDoc cədvəl",
+        mimeType = "application/vnd.oasis.opendocument.spreadsheet",
+        accent = XlsxGreen,
+        accentDeep = XlsxGreenDark,
+        lightTint = XlsxTintLight,
+        darkTint = XlsxTintDark,
+    ),
     PPTX(
         ext = "pptx",
         label = "PPTX",
         shortGlyph = "P",
         descriptionAz = "Təqdimat",
         mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        accent = PptxOrange,
+        accentDeep = PptxOrangeDark,
+        lightTint = PptxTintLight,
+        darkTint = PptxTintDark,
+    ),
+    PPT(
+        ext = "ppt",
+        label = "PPT",
+        shortGlyph = "PPT",
+        descriptionAz = "PowerPoint (köhnə)",
+        mimeType = "application/vnd.ms-powerpoint",
+        accent = PptxOrange,
+        accentDeep = PptxOrangeDark,
+        lightTint = PptxTintLight,
+        darkTint = PptxTintDark,
+    ),
+    ODP(
+        ext = "odp",
+        label = "ODP",
+        shortGlyph = "ODP",
+        descriptionAz = "OpenDoc slayd",
+        mimeType = "application/vnd.oasis.opendocument.presentation",
         accent = PptxOrange,
         accentDeep = PptxOrangeDark,
         lightTint = PptxTintLight,
@@ -84,9 +161,20 @@ enum class DocFormat(
     TXT(
         ext = "txt",
         label = "TXT",
-        shortGlyph = "T",
+        shortGlyph = "TXT",
         descriptionAz = "Sadə mətn",
         mimeType = "text/plain",
+        accent = TxtIndigo,
+        accentDeep = TxtIndigoDark,
+        lightTint = TxtTintLight,
+        darkTint = TxtTintDark,
+    ),
+    MD(
+        ext = "md",
+        label = "MD",
+        shortGlyph = "MD",
+        descriptionAz = "Markdown qeyd",
+        mimeType = "text/markdown",
         accent = TxtIndigo,
         accentDeep = TxtIndigoDark,
         lightTint = TxtTintLight,
@@ -102,9 +190,34 @@ enum class DocFormat(
         accentDeep = CsvTealDark,
         lightTint = CsvTintLight,
         darkTint = CsvTintDark,
+    ),
+    TSV(
+        ext = "tsv",
+        label = "TSV",
+        shortGlyph = "TSV",
+        descriptionAz = "TSV cədvəli",
+        mimeType = "text/tab-separated-values",
+        accent = CsvTeal,
+        accentDeep = CsvTealDark,
+        lightTint = CsvTintLight,
+        darkTint = CsvTintDark,
     );
 
+    val isWordLike: Boolean
+        get() = this == DOCX || this == DOC || this == RTF || this == ODT || this == TXT || this == MD
+
+    val isSheetLike: Boolean
+        get() = this == XLSX || this == XLS || this == ODS || this == CSV || this == TSV
+
+    val isSlideLike: Boolean
+        get() = this == PPTX || this == PPT || this == ODP
+
+    val isLegacyReadConversion: Boolean
+        get() = this == DOC || this == XLS || this == PPT || this == ODT || this == ODS || this == ODP || this == RTF
+
     companion object {
+        val supportedExtensions: Set<String> = entries.map { it.ext }.toSet()
+
         fun fromExtension(ext: String?): DocFormat {
             val clean = ext?.trim()?.lowercase()?.removePrefix(".") ?: return TXT
             return entries.firstOrNull { it.ext == clean } ?: TXT
@@ -117,13 +230,23 @@ enum class DocFormat(
 
         fun fromMimeType(mime: String?): DocFormat? {
             if (mime == null) return null
+            val m = mime.lowercase()
             return when {
-                mime.contains("wordprocessingml") -> DOCX
-                mime.contains("spreadsheetml") -> XLSX
-                mime.contains("presentationml") -> PPTX
-                mime == "application/pdf" -> PDF
-                mime.contains("csv") || mime.contains("comma-separated") -> CSV
-                mime == "text/plain" -> TXT
+                m.contains("wordprocessingml") -> DOCX
+                m == "application/msword" -> DOC
+                m.contains("rtf") -> RTF
+                m.contains("opendocument.text") -> ODT
+                m.contains("spreadsheetml") -> XLSX
+                m.contains("ms-excel") -> XLS
+                m.contains("opendocument.spreadsheet") -> ODS
+                m.contains("presentationml") -> PPTX
+                m.contains("ms-powerpoint") -> PPT
+                m.contains("opendocument.presentation") -> ODP
+                m == "application/pdf" -> PDF
+                m.contains("tab-separated") -> TSV
+                m.contains("csv") || m.contains("comma-separated") -> CSV
+                m.contains("markdown") -> MD
+                m == "text/plain" -> TXT
                 else -> null
             }
         }
